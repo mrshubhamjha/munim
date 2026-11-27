@@ -165,7 +165,7 @@ export function createApp(db: DB, config: AppConfig = readConfig(), llm: LlmPars
       try {
         const t0 = Date.now();
         audio = await synthesizeSarvam({ apiKey: config.sarvamKey, model: config.sarvamModel || "bulbul:v3", speaker: config.sarvamSpeaker || undefined }, text, lang, pace);
-        console.log(`[tts] sarvam ${Date.now() - t0}ms chars=${text.length}`);
+        console.log(`[tts] sarvam ${Date.now() - t0}ms "${text.slice(0, 80)}"`);
         ttsCache.set(cacheKey, audio);
       } catch (e) {
         const status = e instanceof TtsError ? e.status : 502;

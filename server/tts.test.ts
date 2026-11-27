@@ -22,7 +22,7 @@ describe("synthesizeSarvam", () => {
     expect(seen!.url).toBe(SARVAM_URL);
     expect((seen!.init.headers as Record<string, string>)["api-subscription-key"]).toBe("SK");
     expect(JSON.parse(String(seen!.init.body))).toEqual({
-      text: "रमेश के 120 रुपये उधार लिख दिए.", language_code: "hi-IN", model: "bulbul:v3", pace: 1, output_audio_codec: "mp3", speech_sample_rate: 22050,
+      text: "रमेश के 120 रुपये उधार लिख दिए.", language_code: "hi-IN", model: "bulbul:v3", pace: 1, output_audio_codec: "mp3", speech_sample_rate: 22050, enable_preprocessing: true,
     });
   });
   it("maps Marathi, passes a speaker and clamps pace", async () => {

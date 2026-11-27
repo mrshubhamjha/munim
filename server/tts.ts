@@ -47,6 +47,7 @@ export async function synthesizeSarvam(
         pace: Math.min(2, Math.max(0.5, pace)),
         output_audio_codec: "mp3",
         speech_sample_rate: 22050,
+        enable_preprocessing: true, // Sarvam reads numbers as words ("120" → "एक सौ बीस")
       }),
       signal: ctrl.signal,
     });
