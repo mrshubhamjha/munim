@@ -6,7 +6,7 @@ import { CustomerDetail } from "./screens/CustomerDetail";
 import { Payments } from "./screens/Payments";
 import { Settings } from "./screens/Settings";
 import { setServerTts } from "./voice";
-import { isNative, startUpiSmsWatcher } from "./native";
+import { isNative, startUpiSmsWatcher, watchListenRequests, LISTEN_EVENT } from "./native";
 
 export type Route =
   | { name: "home" }
@@ -48,6 +48,11 @@ export function App() {
   // Android app: a UPI credit SMS opens Payments and gets matched there.
   useEffect(() => {
     if (isNative()) startUpiSmsWatcher(() => go({ name: "payments" }));
+    // Quick Settings tile, app shortcut, or "listen on open": go Home and start listening.
+    watchListenRequests(() => {
+      go({ name: "home" });
+      setTimeout(() => window.dispatchEvent(new CustomEvent(LISTEN_EVENT)), 400);
+    });
   }, []);
 
   useEffect(() => {

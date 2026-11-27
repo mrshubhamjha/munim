@@ -80,7 +80,11 @@ export async function nativeSpeechAvailable(): Promise<boolean> {
   try { return (await SpeechRecognition.available()).available; } catch { return false; }
 }
 
-export async function startNativeSpeech(bcp47: string, onPartial: (t: string) => void): Promise<NativeListening | null> {
+/**
+ * Start the phone's recognizer. With `onAutoEnd` (hands-free mode), listening
+ * finishes by itself when the speaker stops and `onAutoEnd` gets the text.
+ */
+export async function startNativeSpeech(bcp47: string, onPartial: (t: string) => void, onAutoEnd?: (t: string) => void): Promise<NativeListening | null> {
   try {
     const perm = await SpeechRecognition.checkPermissions();
     if (perm.speechRecognition !== "granted") {
@@ -88,16 +92,28 @@ export async function startNativeSpeech(bcp47: string, onPartial: (t: string) =>
       if (r.speechRecognition !== "granted") return null;
     }
     let last = "";
+    let done = false;
     const handle = await SpeechRecognition.addListener("partialResults", (d) => {
       last = d.matches?.[0] ?? last;
       onPartial(last);
     });
+    const stateHandle = await SpeechRecognition.addListener("listeningState", (d) => {
+      if (d.status !== "stopped" || done || !onAutoEnd) return;
+      done = true;
+      setTimeout(async () => {
+        await handle.remove();
+        await stateHandle.remove();
+        onAutoEnd(last.trim());
+      }, 300);
+    });
     await SpeechRecognition.start({ language: bcp47, maxResults: 1, partialResults: true, popup: false });
     return {
       async stop() {
+        done = true;
         try { await SpeechRecognition.stop(); } catch { /* already stopped */ }
         await new Promise((r) => setTimeout(r, 300)); // let the last partial result arrive
         await handle.remove();
+        await stateHandle.remove();
         return last.trim();
       },
     };
@@ -121,4 +137,39 @@ export async function nativeSpeak(text: string, bcp47: string, rate: number): Pr
 
 export function nativeStopSpeaking() {
   if (isNative()) TextToSpeech.stop().catch(() => {});
+}
+
+/* ------------- hands-free start: Quick Settings tile, shortcut, gestures ------------- */
+
+interface MunimLauncherPlugin {
+  consumeListenRequest(): Promise<{ listen: boolean }>;
+  addListener(event: "listenRequested", cb: () => void): Promise<PluginListenerHandle>;
+}
+const MunimLauncher = registerPlugin<MunimLauncherPlugin>("MunimLauncher");
+
+export const LISTEN_EVENT = "munim:listen";
+const AUTO_KEY = "munim.autoListen";
+
+/** Setting: start listening whenever Munim is opened (for side-button / back-tap gestures). */
+export function getAutoListen(): boolean {
+  try { return localStorage.getItem(AUTO_KEY) === "1"; } catch { return false; }
+}
+export function setAutoListen(on: boolean) {
+  try { localStorage.setItem(AUTO_KEY, on ? "1" : "0"); } catch { /* ignore */ }
+}
+
+/** Calls `onListen` when the tile/shortcut was used, or when the app opens with auto-listen on. */
+export function watchListenRequests(onListen: () => void) {
+  if (!isNative()) return;
+  const consume = async () => {
+    const { listen } = await MunimLauncher.consumeListenRequest();
+    if (listen) onListen();
+    return listen;
+  };
+  consume().then((listened) => { if (!listened && getAutoListen()) onListen(); });
+  MunimLauncher.addListener("listenRequested", () => { void consume(); });
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState !== "visible") return;
+    consume().then((listened) => { if (!listened && getAutoListen()) onListen(); });
+  });
 }

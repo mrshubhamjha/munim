@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type PointerEvent, type FormE
 import { api } from "../api";
 import { getRecognitionCtor, speak, startBrowserRecognition, startLevelMeter, stopSpeaking, type BrowserSession, type Lang, type LevelMeter } from "../voice";
 import { startWisprRecording, type WisprRecording } from "../wispr";
-import { nativeSpeechAvailable, startNativeSpeech, type NativeListening } from "../native";
+import { nativeSpeechAvailable, startNativeSpeech, LISTEN_EVENT, type NativeListening } from "../native";
 import { BCP47 } from "../voice";
 
 /* Server step types (see server/flow.ts) */
@@ -235,6 +235,28 @@ export function VoicePanel({ lang, engine, onChanged }: { lang: Lang; engine: En
     if (Date.now() - pressAt.current < 350) { toggleMode.current = true; return; } // a tap: keep listening until the next tap
     if (!toggleMode.current) stop();
   };
+
+  // Hands-free (tile / shortcut / listen on open): listen until the speaker stops.
+  useEffect(() => {
+    const handsFree = async () => {
+      if (listening || busy || !nativeSR) return;
+      stopSpeaking();
+      setNotice(null);
+      setPartial("");
+      setListening(true);
+      toggleMode.current = true;
+      const t0 = performance.now();
+      nativeSession.current = await startNativeSpeech(BCP47[lang], (p) => setPartial(p), (text) => {
+        nativeSession.current = null;
+        setListening(false);
+        toggleMode.current = false;
+        onTranscript(text, null, "android", Math.round(performance.now() - t0));
+      });
+      if (!nativeSession.current) { setListening(false); setNotice("Mic ki permission nahi mili."); }
+    };
+    window.addEventListener(LISTEN_EVENT, handsFree);
+    return () => window.removeEventListener(LISTEN_EVENT, handsFree);
+  }, [listening, busy, nativeSR, lang, onTranscript]);
 
   // Space bar = hold to talk on laptops (handy for the demo).
   useEffect(() => {

@@ -4,4 +4,7 @@
     <string name="title_activity_main">Munim</string>
     <string name="package_name">in.munim.khata</string>
     <string name="custom_url_scheme">in.munim.khata</string>
+    <string name="shortcut_listen_short">Bolkar likhein</string>
+    <string name="shortcut_listen_long">Munim: bolkar entry likhein</string>
+    <string name="tile_label">Munim bolo</string>
 </resources>

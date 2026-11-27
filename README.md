@@ -136,6 +136,7 @@ The same React app is wrapped as an Android app with Capacitor. Inside the app:
 
 - **UPI SMS are read automatically.** A small native plugin (`android/app/src/main/java/in/munim/khata/SmsPlugin.java`) passes incoming bank SMS to Munim. UPI credits are matched to the customer and Munim asks "Ramesh ka 120 aaya, udhaar clear karein?". Payments → "Inbox se UPI SMS dikhayein" scans recent messages. SMS go only to Munim's own server for matching.
 - **Voice input** uses Android's speech recognizer (WebView has no Web Speech API), or Wispr Flow when its key is set.
+- **Speak without opening the app:** swipe down and tap the **"Munim bolo"** Quick Settings tile, or long-press the Munim icon → **"Bolkar likhein"** (or put that shortcut on the home screen). Munim opens already listening and stops when you finish speaking. With Settings → **"Kholte hi suno"**, phone gestures like Samsung's side-button double press or Pixel's Quick Tap ("Open app → Munim") work the same way.
 - **Voice replies** use the phone's text-to-speech (usually Google's Hindi voice, free), or Sarvam if you choose it in Settings.
 
 Build it (needs Android Studio and its SDK):

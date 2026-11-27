@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, type AppState } from "../api";
 import { go } from "../App";
+import { getAutoListen, isNative, setAutoListen } from "../native";
 import { getRate, getVoicePref, onVoicesChanged, pickVoice, rankVoices, serverSpeechText, serverTtsAvailable, setRate, setVoiceEngine, setVoicePref, speak, speechTextFor, usingServerVoice, type Lang } from "../voice";
 
 const SAMPLE: Record<Lang, string> = {
@@ -8,6 +9,26 @@ const SAMPLE: Record<Lang, string> = {
   mr: "Ramesh yanche 120 rupaye udhaar lihile. Ata ekun 460 baaki.",
   en: "Added 120 rupees credit for Ramesh. Total due now 460.",
 };
+
+function HandsFree() {
+  const [on, setOn] = useState(getAutoListen());
+  return (
+    <div className="field">
+      <label>Bina app khole bolna (Hands-free)</label>
+      <div className="seg" role="group">
+        <button aria-pressed={on} onClick={() => { setAutoListen(true); setOn(true); }}>Kholte hi suno</button>
+        <button aria-pressed={!on} onClick={() => { setAutoListen(false); setOn(false); }}>Band</button>
+      </div>
+      <div className="small muted">
+        • Upar se swipe karke <b>“Munim bolo”</b> tile dabaiye (Quick Settings mein edit karke tile jodiye).<br />
+        • Munim icon ko dabaa ke rakhiye → <b>“Bolkar likhein”</b>, ya use home screen par rakh lijiye.<br />
+        • Samsung: Settings → Advanced features → Side button → Double press → Open app → Munim.<br />
+        • Pixel: Settings → System → Gestures → Quick Tap → Open app → Munim.<br />
+        “Kholte hi suno” on ho to in gestures se Munim khulte hi sunna shuru karega.
+      </div>
+    </div>
+  );
+}
 
 function VoiceSettings({ lang }: { lang: Lang }) {
   const [, bump] = useState(0);
@@ -89,6 +110,7 @@ export function Settings({ state, refresh }: { state: AppState; refresh: () => P
           </div>
         </div>
         <VoiceSettings lang={lang} />
+        {isNative() && <HandsFree />}
         <div className="field">
           <label>Speech engine</label>
           <div className="seg" role="group">
