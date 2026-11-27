@@ -1,0 +1,91 @@
+import { useCallback, useEffect, useState } from "react";
+import { api, type AppState } from "./api";
+import { Home } from "./screens/Home";
+import { Customers } from "./screens/Customers";
+import { CustomerDetail } from "./screens/CustomerDetail";
+import { Payments } from "./screens/Payments";
+import { Settings } from "./screens/Settings";
+
+export type Route =
+  | { name: "home" }
+  | { name: "customers" }
+  | { name: "customer"; id: number }
+  | { name: "payments" }
+  | { name: "settings" };
+
+function parseHash(): Route {
+  const h = location.hash.replace(/^#\/?/, "");
+  const [a, b] = h.split("/");
+  if (a === "customers" && b) return { name: "customer", id: Number(b) };
+  if (a === "customers") return { name: "customers" };
+  if (a === "payments") return { name: "payments" };
+  if (a === "settings") return { name: "settings" };
+  return { name: "home" };
+}
+
+export function go(r: Route) {
+  location.hash = r.name === "home" ? "/" : r.name === "customer" ? `/customers/${r.id}` : `/${r.name}`;
+}
+
+export function App() {
+  const [route, setRoute] = useState<Route>(parseHash);
+  const [state, setState] = useState<AppState | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const refresh = useCallback(async () => {
+    try {
+      setState(await api.get<AppState>("/api/state"));
+      setError(null);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }, []);
+
+  useEffect(() => {
+    refresh();
+    const onHash = () => { setRoute(parseHash()); window.scrollTo(0, 0); };
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, [refresh]);
+
+  if (!state) {
+    return <div className="app"><div className="empty">{error ? `Server se connect nahi hua: ${error}` : "Khul raha hai…"}</div></div>;
+  }
+
+  return (
+    <div className={`app ${route.name === "home" ? "home" : "page"}`}>
+      {route.name === "home" && <Home state={state} refresh={refresh} />}
+      {route.name === "customers" && <Customers />}
+      {route.name === "customer" && <CustomerDetail id={route.id} state={state} refresh={refresh} />}
+      {route.name === "payments" && <Payments refresh={refresh} state={state} />}
+      {route.name === "settings" && <Settings state={state} refresh={refresh} />}
+      <Nav route={route} />
+    </div>
+  );
+}
+
+function Nav({ route }: { route: Route }) {
+  const tabs: Array<{ r: Route; label: string; ico: string; match: Route["name"][] }> = [
+    { r: { name: "home" }, label: "Home", ico: "🎙️", match: ["home", "settings"] },
+    { r: { name: "customers" }, label: "Customers", ico: "👥", match: ["customers", "customer"] },
+    { r: { name: "payments" }, label: "Payments", ico: "₹", match: ["payments"] },
+  ];
+  return (
+    <nav className="nav" aria-label="Main">
+      <div className="nav-inner">
+        {tabs.map((t) => (
+          <button key={t.label} onClick={() => go(t.r)} aria-current={t.match.includes(route.name) ? "page" : undefined}>
+            <span className="ico" aria-hidden>{t.ico}</span>
+            {t.label}
+          </button>
+        ))}
+      </div>
+    </nav>
+  );
+}
+
+export function engineLabel(state: AppState): { text: string; on: boolean } {
+  if (!state.keys.wispr) return { text: "Speech: Browser (Wispr key not set)", on: false };
+  if (state.shop.stt_engine === "browser") return { text: "Speech: Browser", on: false };
+  return { text: "Speech: Wispr Flow", on: true };
+}

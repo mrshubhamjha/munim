@@ -1,0 +1,14 @@
+import { openDb, DB_PATH } from "./db";
+import { createApp, readConfig } from "./app";
+
+const config = readConfig();
+const db = openDb();
+const { app } = createApp(db, config);
+const port = Number(process.env.PORT) || 3000;
+
+app.listen(port, () => {
+  console.log(`Munim listening on http://localhost:${port}`);
+  console.log(`  database: ${DB_PATH}`);
+  console.log(`  speech:   ${config.wisprKey ? "Wispr Flow" : "Browser (Wispr key not set)"}`);
+  console.log(`  parser:   rules${config.llmKey ? ` + LLM (${config.llmModel})` : " only (LLM key not set)"}`);
+});
