@@ -44,7 +44,7 @@ export class Store {
         `SELECT c.*,
            COALESCE(SUM(CASE WHEN e.type='credit' THEN e.amount_paise WHEN e.type='payment' THEN -e.amount_paise END),0) AS balance_paise,
            COUNT(e.id) AS entry_count,
-           COALESCE(AVG(e.amount_paise),0) AS avg_entry_paise
+           COALESCE(AVG(CASE WHEN e.type='credit' THEN e.amount_paise END),0) AS avg_entry_paise
          FROM customers c
          LEFT JOIN entries e ON e.customer_id=c.id AND e.deleted_at IS NULL
          WHERE c.shop_id=?

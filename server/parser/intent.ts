@@ -32,7 +32,7 @@ const KW = {
   reminder: ["reminder", "remind", "yaad", "pathva", "pathav", "aathvan", "athvan", "message", "whatsapp", "msg", "bhejo", "bhej", "bhejna", "dilao"],
   reminderStrong: ["reminder", "remind", "yaad", "aathvan", "athvan", "pathva", "whatsapp"],
   undo: ["galat", "cancel", "hata", "hatao", "hatado", "chuk", "chukla", "rad", "wrong", "undo", "mitao", "delete", "remove"],
-  yes: ["haan", "ha", "haa", "han", "hm", "hmm", "ho", "hoy", "theek", "thik", "barobar", "yes", "ok", "okay", "sahi", "chalega", "bilkul", "pakka", "haanji", "ji"],
+  yes: ["haan", "ha", "haa", "han", "ho", "hoy", "theek", "thik", "barobar", "yes", "ok", "okay", "sahi", "chalega", "bilkul", "pakka", "haanji", "ji"],
   no: ["nahi", "nahin", "nai", "na", "nako", "no", "mat", "nope", "naa"],
   correctionWords: ["nahi", "nahin", "nai", "galat", "matlab", "sorry", "nako", "no"],
 };

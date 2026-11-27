@@ -3,6 +3,7 @@ import { api, type AppState, type Entry } from "../api";
 import { rupees, localMidnightIso } from "../format";
 import { go, engineLabel } from "../App";
 import { EntryCard } from "./EntryCard";
+import { VoicePanel } from "./VoicePanel";
 
 export function Home({ state, refresh }: { state: AppState; refresh: () => Promise<void> }) {
   const [today, setToday] = useState<Entry[]>([]);
@@ -12,6 +13,7 @@ export function Home({ state, refresh }: { state: AppState; refresh: () => Promi
   useEffect(() => { load(); }, [load, state]);
 
   const badge = engineLabel(state);
+  const engine = state.keys.wispr && state.shop.stt_engine === "wispr" ? "wispr" : "browser";
   return (
     <>
       <header className="topbar">
@@ -32,6 +34,7 @@ export function Home({ state, refresh }: { state: AppState; refresh: () => Promi
         {today.length === 0 && <div className="empty">Aaj abhi koi entry nahi.</div>}
         {today.map((e) => <EntryCard key={e.id} e={e} />)}
       </main>
+      <VoicePanel lang={state.shop.reply_language} engine={engine} onChanged={refresh} />
     </>
   );
 }

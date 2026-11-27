@@ -1,0 +1,326 @@
+import { useCallback, useEffect, useRef, useState, type PointerEvent, type FormEvent } from "react";
+import { api } from "../api";
+import { getRecognitionCtor, speak, startBrowserRecognition, startLevelMeter, stopSpeaking, type BrowserSession, type Lang, type LevelMeter } from "../voice";
+import { startWisprRecording, type WisprRecording } from "../wispr";
+
+/* Server step types (see server/flow.ts) */
+interface Option { label: string; value: string; sub?: string }
+type Step =
+  | { type: "saved"; reply: string; entry: { id: number; customer_name: string; type: string; amount_paise: number }; created_customer: boolean }
+  | { type: "answer"; reply: string }
+  | { type: "reminder"; reply: string; wa_link: string; upi_link: string; message: string }
+  | { type: "undone"; reply: string }
+  | { type: "corrected"; reply: string }
+  | { type: "question"; reply: string; options: Option[]; draft: unknown; big?: boolean }
+  | { type: "noise"; reply: string }
+  | { type: "unknown"; reply: string; transcript: string }
+  | { type: "info"; reply: string };
+
+const UNDO_MS = 10_000;
+const EXAMPLES = ["Ramesh ne 120 udhaar liya", "Ramesh ka kitna baaki hai?", "Ramesh ko reminder bhejo"];
+
+export type EngineChoice = "wispr" | "browser";
+
+export function VoicePanel({ lang, engine, onChanged }: { lang: Lang; engine: EngineChoice; onChanged: () => void }) {
+  const [listening, setListening] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [partial, setPartial] = useState("");
+  const [level, setLevel] = useState(0);
+  const [lowVolume, setLowVolume] = useState(false);
+  const [step, setStep] = useState<Step | null>(null);
+  const [heard, setHeard] = useState<string>("");
+  const [undoLeft, setUndoLeft] = useState(0);
+  const [typing, setTyping] = useState(false);
+  const [typed, setTyped] = useState("");
+  const [notice, setNotice] = useState<string | null>(null);
+  const [used, setUsed] = useState(() => { try { return localStorage.getItem("munim.used") === "1"; } catch { return false; } });
+
+  const draft = useRef<unknown>(null);
+  const session = useRef<BrowserSession | null>(null);
+  const wispr = useRef<WisprRecording | null>(null);
+  const meter = useRef<LevelMeter | null>(null);
+  const pressAt = useRef(0);
+  const toggleMode = useRef(false);
+  const levels = useRef<number[]>([]);
+  const startedAt = useRef(0);
+
+  const hasBrowserSpeech = !!getRecognitionCtor();
+  const canWispr = engine === "wispr" && typeof MediaRecorder !== "undefined" && !!navigator.mediaDevices;
+  const noVoiceAtAll = !hasBrowserSpeech && !canWispr;
+
+  // Undo countdown
+  useEffect(() => {
+    if (undoLeft <= 0) return;
+    const t = setTimeout(() => setUndoLeft((v) => Math.max(0, v - 1000)), 1000);
+    return () => clearTimeout(t);
+  }, [undoLeft]);
+
+  const handleStep = useCallback(
+    (s: Step) => {
+      setStep(s);
+      speak(s.reply, lang);
+      draft.current = s.type === "question" ? s.draft : null;
+      if (s.type === "saved") setUndoLeft(UNDO_MS);
+      else setUndoLeft(0);
+      if (s.type === "saved" || s.type === "undone" || s.type === "corrected" || s.type === "reminder") onChanged();
+      if (s.type === "reminder" && s.wa_link) {
+        // Best effort: may be blocked as a popup; the card also shows a button.
+        window.open(s.wa_link, "_blank", "noopener");
+      }
+      if (s.type === "unknown") setTyped(s.transcript);
+    },
+    [lang, onChanged],
+  );
+
+  const send = useCallback(
+    async (body: { text?: string; choice?: string; engine?: string; latency_ms?: number | null; stt_confidence?: number | null }) => {
+      setBusy(true);
+      try {
+        const s = await api.post<Step>("/api/command", { ...body, draft: draft.current });
+        handleStep(s);
+        if (!used) { setUsed(true); try { localStorage.setItem("munim.used", "1"); } catch { /* ignore */ } }
+      } catch (e) {
+        setStep({ type: "info", reply: `Server error: ${(e as Error).message}` });
+      } finally {
+        setBusy(false);
+      }
+    },
+    [handleStep, used],
+  );
+
+  const onTranscript = useCallback(
+    (text: string, conf: number | null, eng: string, ms: number | null) => {
+      setHeard(text);
+      setPartial("");
+      send({ text, engine: eng, latency_ms: ms, stt_confidence: conf });
+    },
+    [send],
+  );
+
+  /* --------------------------- listening control --------------------------- */
+
+  const stopMeter = () => {
+    meter.current?.stop();
+    meter.current = null;
+    setLevel(0);
+  };
+
+  const startBrowser = useCallback(async () => {
+    const t0 = performance.now();
+    // Android Chrome can't share the mic between getUserMedia and speech
+    // recognition, so the level meter is skipped there.
+    if (!/Android/i.test(navigator.userAgent)) meter.current = await startLevelMeter(onLevel);
+    session.current = startBrowserRecognition(
+      lang,
+      (p) => setPartial(p),
+      (text, conf) => {
+        session.current = null;
+        stopMeter();
+        setListening(false);
+        onTranscript(text, conf, "browser", Math.round(performance.now() - t0));
+      },
+      (err) => {
+        setNotice(err === "not-allowed" ? "Mic ki permission nahi mili. Browser settings mein mic allow karein." : `Speech error: ${err}`);
+      },
+    );
+    if (!session.current) {
+      stopMeter();
+      setListening(false);
+      setTyping(true);
+    }
+  }, [lang, onTranscript]);
+
+  const start = useCallback(async () => {
+    if (listening || busy) return;
+    stopSpeaking();
+    setNotice(null);
+    setPartial("");
+    setLowVolume(false);
+    levels.current = [];
+    startedAt.current = performance.now();
+    setListening(true);
+    if (canWispr) {
+      wispr.current = await startWisprRecording(onLevel);
+      if (wispr.current) return;
+      setNotice("Mic nahi khula, browser speech use kar rahe hain.");
+    }
+    if (hasBrowserSpeech) await startBrowser();
+    else { setListening(false); setTyping(true); }
+  }, [listening, busy, canWispr, hasBrowserSpeech, startBrowser]);
+
+  const stop = useCallback(async () => {
+    if (wispr.current) {
+      const rec = wispr.current;
+      wispr.current = null;
+      setListening(false);
+      setLevel(0);
+      setBusy(true);
+      setPartial("Wispr Flow sun raha hai…");
+      const r = await rec.finish();
+      setBusy(false);
+      setPartial("");
+      if (r.ok) {
+        onTranscript(r.text, null, "wispr", r.ms);
+      } else {
+        // Wispr failed or is slow: fall back to browser speech for this attempt.
+        setNotice(`${r.reason}. Browser speech se dobara boliye.`);
+        if (hasBrowserSpeech) {
+          setListening(true);
+          toggleMode.current = true;
+          await startBrowser();
+        }
+      }
+      return;
+    }
+    session.current?.stop();
+  }, [onTranscript, hasBrowserSpeech, startBrowser]);
+
+  function onLevel(v: number) {
+    setLevel(v);
+    levels.current.push(v);
+    if (levels.current.length > 30) levels.current.shift();
+    const elapsed = performance.now() - startedAt.current;
+    if (elapsed > 1200) setLowVolume(Math.max(...levels.current) < 0.06);
+  }
+
+  const onDown = (e: PointerEvent) => {
+    e.preventDefault();
+    if (listening && toggleMode.current) { toggleMode.current = false; stop(); return; }
+    pressAt.current = Date.now();
+    toggleMode.current = false;
+    start();
+  };
+  const onUp = (e: PointerEvent) => {
+    e.preventDefault();
+    if (!listening && !wispr.current && !session.current) return;
+    if (Date.now() - pressAt.current < 350) { toggleMode.current = true; return; } // a tap: keep listening until the next tap
+    if (!toggleMode.current) stop();
+  };
+
+  // Space bar = hold to talk on laptops (handy for the demo).
+  useEffect(() => {
+    const down = (e: KeyboardEvent) => {
+      if (e.code !== "Space" || e.repeat || (e.target as HTMLElement)?.closest("input,textarea,select,button")) return;
+      e.preventDefault();
+      start();
+    };
+    const up = (e: KeyboardEvent) => {
+      if (e.code !== "Space" || (e.target as HTMLElement)?.closest("input,textarea,select,button")) return;
+      e.preventDefault();
+      stop();
+    };
+    window.addEventListener("keydown", down);
+    window.addEventListener("keyup", up);
+    return () => { window.removeEventListener("keydown", down); window.removeEventListener("keyup", up); };
+  }, [start, stop]);
+
+  /* --------------------------------- actions -------------------------------- */
+
+  const choose = (value: string) => send({ choice: value, engine: "tap" });
+  const undo = async () => {
+    if (step?.type !== "saved") return;
+    const s = await api.post<Step>(`/api/entries/${step.entry.id}/undo`);
+    handleStep(s);
+  };
+  const submitTyped = (e: FormEvent) => {
+    e.preventDefault();
+    const t = typed.trim();
+    if (!t) return;
+    setHeard(t);
+    setTyped("");
+    send({ text: t, engine: "typed" });
+  };
+  const dismiss = () => { draft.current = null; setStep(null); setUndoLeft(0); stopSpeaking(); };
+
+  /* --------------------------------- render --------------------------------- */
+
+  const shownTranscript = listening || busy ? partial : heard;
+  return (
+    <section className="voice-panel" aria-label="Voice">
+      <div className="voice-inner">
+        {step && (
+          <div className={`step-card step-${step.type}`} role="status" aria-live="polite">
+            <div className="step-reply">{step.reply}</div>
+
+            {step.type === "saved" && undoLeft > 0 && (
+              <button className="btn undo-btn" onClick={undo}>↶ Undo ({Math.ceil(undoLeft / 1000)})</button>
+            )}
+
+            {step.type === "question" && (
+              <div className={`options ${step.big ? "big" : ""}`}>
+                {step.options.map((o) => (
+                  <button key={o.value} className="btn option-btn" onClick={() => choose(o.value)} disabled={busy}>
+                    <span>{o.label}</span>
+                    {o.sub && <span className="opt-sub">{o.sub}</span>}
+                  </button>
+                ))}
+                <button className="btn ghost" onClick={dismiss}>Cancel</button>
+              </div>
+            )}
+
+            {step.type === "reminder" && step.wa_link && (
+              <a className="btn primary wa-btn" href={step.wa_link} target="_blank" rel="noopener noreferrer">WhatsApp kholein</a>
+            )}
+
+            {step.type === "unknown" && (
+              <form className="fix-form" onSubmit={submitTyped}>
+                <label htmlFor="fix" className="small muted">Yeh suna — sahi karke bhejein:</label>
+                <div className="row">
+                  <input id="fix" className="input" value={typed} onChange={(e) => setTyped(e.target.value)} />
+                  <button className="btn primary" type="submit">Bhejein</button>
+                </div>
+              </form>
+            )}
+          </div>
+        )}
+
+        {notice && <div className="notice small">{notice}</div>}
+
+        <div className="transcript" aria-live="polite">
+          {shownTranscript ? <>“{shownTranscript}”</> : !used ? null : <span className="muted">Mic dabaakar boliye</span>}
+        </div>
+
+        {!used && !step && !listening && (
+          <div className="examples">
+            <div className="small muted">Aise boliye:</div>
+            {EXAMPLES.map((x) => <div key={x} className="example">“{x}”</div>)}
+          </div>
+        )}
+
+        {typing || noVoiceAtAll ? (
+          <form className="type-form" onSubmit={submitTyped}>
+            {noVoiceAtAll && <div className="small muted">Is browser mein speech recognition nahi hai (Chrome use karein). Yahan likhiye:</div>}
+            <div className="row">
+              <input className="input" value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Ramesh ne 120 udhaar liya" aria-label="Type a command" />
+              <button className="btn primary" type="submit" disabled={busy}>Bhejein</button>
+            </div>
+            {!noVoiceAtAll && <button type="button" className="link-btn" onClick={() => setTyping(false)}>🎙️ Wapas mic</button>}
+          </form>
+        ) : (
+          <div className="mic-row">
+            <button
+              className={`mic ${listening ? "on" : ""} ${busy ? "busy" : ""}`}
+              onPointerDown={onDown}
+              onPointerUp={onUp}
+              onPointerLeave={(e) => { if (listening && !toggleMode.current && e.buttons) stop(); }}
+              onContextMenu={(e) => e.preventDefault()}
+              aria-label={listening ? "Sun raha hai, chhodiye" : "Dabaakar boliye"}
+              aria-pressed={listening}
+              disabled={busy && !listening}
+              style={{ ["--level" as string]: String(level) }}
+            >
+              <span className="mic-ring" aria-hidden />
+              <span className="mic-icon" aria-hidden>{busy ? "…" : "🎙️"}</span>
+            </button>
+            <div className="mic-help">
+              <div className="mic-label">{listening ? (toggleMode.current ? "Sun raha hoon… rokne ke liye tap" : "Sun raha hoon… chhodiye") : busy ? "Samajh raha hoon…" : "Dabaa ke rakhiye aur boliye"}</div>
+              <div className="meter" aria-hidden><div className="meter-fill" style={{ width: `${Math.round(level * 100)}%` }} /></div>
+              {listening && lowVolume && <div className="low-vol">Phone paas laake boliye</div>}
+              <button type="button" className="link-btn" onClick={() => setTyping(true)}>⌨️ Type karein</button>
+            </div>
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}

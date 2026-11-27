@@ -4,6 +4,7 @@ import fs from "node:fs";
 import { resetDemo, type DB } from "./db";
 import { Store } from "./store";
 import { parseCommand } from "./parser";
+import { Flow, type LlmParse } from "./flow";
 
 export interface AppConfig {
   wisprKey: string;
@@ -19,8 +20,9 @@ export function readConfig(env = process.env): AppConfig {
   };
 }
 
-export function createApp(db: DB, config: AppConfig = readConfig()) {
+export function createApp(db: DB, config: AppConfig = readConfig(), llm: LlmParse | null = null) {
   const store = new Store(db);
+  const flow = new Flow(store, llm);
   const app = express();
   app.use(express.json({ limit: "1mb" }));
 
@@ -58,7 +60,40 @@ export function createApp(db: DB, config: AppConfig = readConfig()) {
   app.get("/api/customers/:id", (req, res) => {
     const c = store.customer(Number(req.params.id));
     if (!c) return res.status(404).json({ error: "not found" });
-    res.json({ customer: c, entries: store.entriesFor(c.id) });
+    const r = flow.buildReminder(c);
+    res.json({ customer: c, entries: store.entriesFor(c.id), upi_link: r.upi_link, wa_link: r.wa_link, message: r.message });
+  });
+
+  app.patch("/api/customers/:id", (req, res) => {
+    const id = Number(req.params.id);
+    if (!store.customer(id)) return res.status(404).json({ error: "not found" });
+    res.json(flow.setPhone(id, String(req.body?.phone ?? "")));
+  });
+
+  // Voice (or typed) command, or an answer to a pending question.
+  app.post("/api/command", async (req, res, next) => {
+    try {
+      const b = req.body ?? {};
+      const step = await flow.handle({
+        text: String(b.text ?? ""),
+        engine: typeof b.engine === "string" ? b.engine : "text",
+        latency_ms: Number.isFinite(b.latency_ms) ? b.latency_ms : null,
+        stt_confidence: Number.isFinite(b.stt_confidence) ? b.stt_confidence : null,
+        draft: b.draft ?? null,
+        choice: b.choice ?? null,
+      });
+      res.json(step);
+    } catch (e) {
+      next(e);
+    }
+  });
+
+  app.post("/api/entries/:id/undo", (req, res) => {
+    res.json(flow.undo(Number(req.params.id)));
+  });
+
+  app.post("/api/reminders", (req, res) => {
+    res.json(flow.sendReminder(Number(req.body?.customer_id)));
   });
 
   // Rule parser only (debug / text box).
@@ -82,6 +117,10 @@ export function createApp(db: DB, config: AppConfig = readConfig()) {
     app.get(/^(?!\/api\/).*/, (_req, res) => res.sendFile(path.join(webDist, "index.html")));
   }
   app.use("/api", (_req, res) => res.status(404).json({ error: "not found" }));
+  app.use((err: Error, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+    console.error(err);
+    res.status(err.name === "ZodError" ? 400 : 500).json({ error: err.name === "ZodError" ? "bad request" : "server error" });
+  });
 
   return { app, store };
 }
