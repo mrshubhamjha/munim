@@ -22,7 +22,7 @@ export interface Intent {
 // Single words are matched by spelling key; phrases are matched on the joined key string.
 
 const KW = {
-  credit: ["udhaar", "udhar", "udhari", "udhaari", "liya", "lia", "liye", "li", "le", "lena", "gaya", "gayi", "likh", "likho", "likhdo", "likhna", "khate", "khata", "khaate", "ghetla", "ghetle", "ghetli", "nela", "nele", "neli", "credit", "took", "taken", "account", "saaman", "saman", "kharida", "kharide", "purchase", "bought"],
+  credit: ["udhaar", "udhar", "udhari", "udhaari", "liya", "lia", "liye", "lie", "li", "le", "lena", "gaya", "gayi", "likh", "likho", "likhdo", "likhna", "khate", "khata", "khaate", "ghetla", "ghetle", "ghetli", "nela", "nele", "neli", "credit", "took", "taken", "account", "saaman", "saman", "kharida", "kharide", "purchase", "bought"],
   creditStrong: ["udhaar", "udhar", "udhari", "udhaari", "credit", "khate", "khata", "khaate", "likh", "likho", "likhdo"],
   payment: ["diye", "diya", "die", "dia", "dile", "jama", "chukaya", "chukaye", "chukta", "bhara", "bhare", "bhari", "bharle", "bharla", "paid", "pay", "gave", "given", "received", "payment", "wapas", "vapas", "lautaya", "mile", "mila", "aaye", "aaya", "aale", "dila"],
   paymentStrong: ["jama", "chukaya", "chukaye", "chukta", "bhara", "bhare", "bharle", "bharla", "paid", "received", "payment", "wapas", "vapas", "lautaya"],
@@ -51,9 +51,10 @@ const POSSESSIVE_SUFFIXES = ["che", "chi", "cha", "la", "ne", "ni", "kade"];
 const STOP = new Set(
   [
     "hai", "hain", "he", "ahe", "aahe", "tha", "the", "thi", "hua", "hue", "ho", "gaya", "gayi", "gaye", "kar", "karo", "karna", "kiya", "kiye", "diya",
-    "rupaye", "rupay", "rupees", "rupee", "rupaya", "rs", "₹", "inr", "paise", "paisa", "ka", "ki", "ke", "ko", "ne", "la", "ni", "che", "se", "mein", "me", "par", "pe",
+    "rupaye", "rupay", "rupees", "rupee", "rupaya", "rupae", "rupe", "rupiya", "rupiye", "rupya", "rs", "₹", "naam", "nam", "inr", "paise", "paisa", "ka", "ki", "ke", "ko", "ne", "la", "ni", "che", "se", "mein", "me", "par", "pe",
     "aur", "and", "the", "a", "an", "of", "to", "for", "on", "is", "has", "abhi", "aaj", "ab", "bhi", "to", "toh", "please", "plz", "ji", "jo", "ek", "mujhe", "maine", "humne",
-    "wala", "wali", "vala", "vali", "wale", "vale", "liye", "kitna", "kiti", "bhaiya",
+    "wala", "wali", "vala", "vali", "wale", "vale", "liye", "lie", "lia", "kitna", "kiti", "bhaiya",
+    "do", "de", "lo", "dijiye", "dena", "lena", "dalo", "daal", "karna", "karo",
   ].map(key),
 );
 

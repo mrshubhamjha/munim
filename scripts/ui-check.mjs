@@ -55,7 +55,9 @@ const sarvamMock = http.createServer((req, res) => {
 
 async function startServer(port, env) {
   const db = path.join(os.tmpdir(), `munim-ui-${port}-${Date.now()}.db`);
-  const p = spawn(process.execPath, ["server/dist/index.js"], { env: { ...process.env, PORT: String(port), DB_PATH: db, ...env }, stdio: "pipe" });
+  // Empty values block the server's .env loader, so test runs never use real keys.
+  const noKeys = { WISPR_API_KEY: "", SARVAM_API_KEY: "", LLM_API_KEY: "", SARVAM_SPEAKER: "" };
+  const p = spawn(process.execPath, ["server/dist/index.js"], { env: { ...process.env, ...noKeys, PORT: String(port), DB_PATH: db, ...env }, stdio: "pipe" });
   await new Promise((resolve, reject) => {
     p.stdout.on("data", (d) => String(d).includes("listening") && resolve());
     p.on("exit", (c) => reject(new Error(`server exited ${c}`)));
@@ -96,7 +98,8 @@ const phone = { viewport: { width: 412, height: 915 }, deviceScaleFactor: 2, isM
   await page.getByText("Kul udhaar baaki").waitFor();
   await shot(page, "01-home");
   check("home shows total ₹1,770", (await page.locator(".total-card .amount").innerText()).includes("1,770"));
-  check("badge says Browser (Wispr key not set)", (await page.locator(".badge").innerText()).includes("Browser (Wispr key not set)"));
+  check("badge says Browser (Wispr key not set)", (await page.locator(".badge").nth(0).innerText()).includes("Browser (Wispr key not set)"));
+  check("voice badge says Browser (Sarvam key not set)", (await page.locator(".badge").nth(1).innerText()).includes("Awaaz: Browser (Sarvam key not set)"));
   check("example phrases shown on first use", await page.getByText("Ramesh ko reminder bhejo").isVisible());
 
   let r = await typeCommand(page, "Ramesh ne 120 ka saaman liya, udhaar");
@@ -221,7 +224,8 @@ if (MIC_WAV) {
   });
   await page.goto("http://localhost:3102");
   await page.getByText("Kul udhaar baaki").waitFor();
-  check("badge says Wispr Flow with a key", (await page.locator(".badge").innerText()).includes("Speech: Wispr Flow"));
+  check("badge says Wispr Flow with a key", (await page.locator(".badge").nth(0).innerText()).includes("Speech: Wispr Flow"));
+  check("voice badge says Sarvam AI with a key", (await page.locator(".badge").nth(1).innerText()).includes("Awaaz: Sarvam AI"));
   await shot(page, "16-home-wispr");
 
   const mic = page.locator("button.mic");

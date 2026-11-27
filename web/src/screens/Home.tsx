@@ -4,6 +4,7 @@ import { rupees, localMidnightIso } from "../format";
 import { go, engineLabel } from "../App";
 import { EntryCard } from "./EntryCard";
 import { VoicePanel } from "./VoicePanel";
+import { usingServerVoice } from "../voice";
 
 export function Home({ state, refresh }: { state: AppState; refresh: () => Promise<void> }) {
   const [today, setToday] = useState<Entry[]>([]);
@@ -13,6 +14,9 @@ export function Home({ state, refresh }: { state: AppState; refresh: () => Promi
   useEffect(() => { load(); }, [load, state]);
 
   const badge = engineLabel(state);
+  const voice = !state.keys.tts
+    ? { text: "Awaaz: Browser (Sarvam key not set)", on: false }
+    : usingServerVoice() ? { text: "Awaaz: Sarvam AI", on: true } : { text: "Awaaz: Browser", on: false };
   const engine = state.keys.wispr && state.shop.stt_engine === "wispr" ? "wispr" : "browser";
   return (
     <>
@@ -29,7 +33,10 @@ export function Home({ state, refresh }: { state: AppState; refresh: () => Promi
           <div className="amount">{rupees(state.totals.total_paise)}</div>
           <div className="sub">{state.totals.customers_with_due} logon par · {state.totals.customer_count} customers</div>
         </div>
-        <div><span className={`badge ${badge.on ? "on" : ""}`}><span className="dot" />{badge.text}</span></div>
+        <div className="badges">
+          <span className={`badge ${badge.on ? "on" : ""}`}><span className="dot" />{badge.text}</span>
+          <span className={`badge ${voice.on ? "on" : ""}`}><span className="dot" />{voice.text}</span>
+        </div>
         <div className="section-title">Aaj ki entries</div>
         {today.length === 0 && <div className="empty">Aaj abhi koi entry nahi.</div>}
         {today.map((e) => <EntryCard key={e.id} e={e} />)}

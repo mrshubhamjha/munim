@@ -46,6 +46,8 @@ const sentences: Array<[string, Partial<ReturnType<typeof parseCommand>>]> = [
   ["Ramesh se 300 mile", { intent: "record_payment", customer_name: "Ramesh", amount: 300 }],
   ["pichli entry hata do", { intent: "undo" }],
   ["aaj mausam accha hai", { intent: "unknown" }],
+  ["₹120 रमेश के नाम पर लिख दो", { intent: "add_credit", customer_name: "Ramesh", amount: 120, note: null }],
+  ["रमेश ने 120 रुपए उधार लिए", { intent: "add_credit", customer_name: "Ramesh", amount: 120, note: null }],
 ];
 
 describe("parseCommand: whole sentences", () => {
