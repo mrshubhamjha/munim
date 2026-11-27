@@ -1,9 +1,11 @@
 import { openDb, DB_PATH } from "./db";
 import { createApp, readConfig } from "./app";
+import { createLlmParser } from "./llm";
 
 const config = readConfig();
 const db = openDb();
-const { app } = createApp(db, config);
+const llm = config.llmKey ? createLlmParser(config.llmKey, config.llmModel) : null;
+const { app } = createApp(db, config, llm);
 const port = Number(process.env.PORT) || 3000;
 
 app.listen(port, () => {

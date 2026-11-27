@@ -6,12 +6,17 @@ import { Store } from "./store";
 import { parseCommand } from "./parser";
 import { Flow, type LlmParse } from "./flow";
 import { Payments, SAMPLE_SMS } from "./payments";
+import { RateLimiter } from "./ratelimit";
 import { transcribeWithWispr, buildDictionary, WisprError } from "./wispr";
 
 export interface AppConfig {
   wisprKey: string;
   llmKey: string;
   llmModel: string;
+  /** Requests per minute per IP for paid APIs (Wispr, LLM). */
+  perMinute?: number;
+  /** Total paid-API requests per day. */
+  perDay?: number;
 }
 
 export function readConfig(env = process.env): AppConfig {
@@ -19,6 +24,8 @@ export function readConfig(env = process.env): AppConfig {
     wisprKey: (env.WISPR_API_KEY || "").trim(),
     llmKey: (env.LLM_API_KEY || "").trim(),
     llmModel: (env.LLM_MODEL || "claude-haiku-5-5").trim(),
+    perMinute: Number(env.RATE_LIMIT_PER_MINUTE) || 20,
+    perDay: Number(env.RATE_LIMIT_PER_DAY) || 1000,
   };
 }
 
@@ -26,13 +33,17 @@ export function createApp(db: DB, config: AppConfig = readConfig(), llm: LlmPars
   const store = new Store(db);
   const flow = new Flow(store, llm);
   const payments = new Payments(store);
+  const sttLimit = new RateLimiter(config.perMinute ?? 20, config.perDay ?? 1000);
+  const llmLimit = new RateLimiter(config.perMinute ?? 20, config.perDay ?? 1000);
   const app = express();
+  app.set("trust proxy", 1); // real client IP behind Railway/Render proxies
   app.use("/api/stt", express.json({ limit: "8mb" }));
   app.use(express.json({ limit: "1mb" }));
 
   // Speech-to-text through Wispr Flow. The key never reaches the browser.
   app.post("/api/stt", async (req, res) => {
     if (!config.wisprKey) return res.status(501).json({ error: "key not set" });
+    if (!sttLimit.allow(req.ip ?? "?")) return res.status(429).json({ error: "rate limited" });
     const audio = typeof req.body?.audio === "string" ? req.body.audio.replace(/^data:[^,]*,/, "") : "";
     if (!audio) return res.status(400).json({ error: "no audio" });
     const lang = ["hi", "mr", "en"].includes(req.body?.lang) ? req.body.lang : store.shop().reply_language;
@@ -104,6 +115,8 @@ export function createApp(db: DB, config: AppConfig = readConfig(), llm: LlmPars
         stt_confidence: Number.isFinite(b.stt_confidence) ? b.stt_confidence : null,
         draft: b.draft ?? null,
         choice: b.choice ?? null,
+        // Over the limit: rules only, no LLM call.
+        allow_llm: !!llm && llmLimit.allow(req.ip ?? "?"),
       });
       res.json(step);
     } catch (e) {
@@ -130,6 +143,7 @@ export function createApp(db: DB, config: AppConfig = readConfig(), llm: LlmPars
 
   // Rule parser only (debug / text box).
   app.post("/api/parse", (req, res) => {
+    if (!llmLimit.allow(req.ip ?? "?")) return res.status(429).json({ error: "rate limited" });
     const text = String(req.body?.text ?? "");
     const names = store.customers().flatMap((c) => [c.name, ...c.aliases]);
     res.json(parseCommand(text, names));

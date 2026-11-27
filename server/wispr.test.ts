@@ -70,3 +70,20 @@ describe("transcribeWithWispr", () => {
     expect(d).toEqual(expect.arrayContaining(["Ramesh", "chashme wala", "R KUMAR", "udhaar"]));
   });
 });
+
+import { RateLimiter } from "./ratelimit";
+describe("RateLimiter", () => {
+  it("allows 20 per minute per IP, then blocks", () => {
+    let t = Date.UTC(2026, 10, 27, 10);
+    const rl = new RateLimiter(20, 1000, () => t);
+    for (let i = 0; i < 20; i++) expect(rl.allow("a")).toBe(true);
+    expect(rl.allow("a")).toBe(false);
+    expect(rl.allow("b")).toBe(true);
+    t += 61_000;
+    expect(rl.allow("a")).toBe(true);
+  });
+  it("enforces the daily cap across IPs", () => {
+    const rl = new RateLimiter(100, 3, () => Date.UTC(2026, 10, 27, 10));
+    expect([rl.allow("a"), rl.allow("b"), rl.allow("c"), rl.allow("d")]).toEqual([true, true, true, false]);
+  });
+});

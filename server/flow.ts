@@ -56,6 +56,8 @@ export interface CommandInput {
   draft?: Draft | null;
   /** A tapped option's value, when answering by tap. */
   choice?: string | null;
+  /** False when the LLM rate limit is reached. Defaults to true. */
+  allow_llm?: boolean;
 }
 
 /** Optional LLM fallback: same intent schema, used only when rules are unsure. */
@@ -99,7 +101,7 @@ export class Flow {
     const names = customers.flatMap((c) => [c.name, ...c.aliases]);
     let parsed = parseCommand(text, names);
 
-    if (this.llm && (parsed.intent === "unknown" || parsed.confidence < 0.8)) {
+    if (this.llm && input.allow_llm !== false && (parsed.intent === "unknown" || parsed.confidence < 0.8)) {
       try {
         const better = await this.llm(text, customers);
         if (better && better.intent !== "unknown" && better.confidence >= parsed.confidence) parsed = better;

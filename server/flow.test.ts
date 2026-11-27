@@ -190,3 +190,30 @@ describe("acceptance: core voice flow", () => {
     expect((await say("Ramesh ka kitna baaki hai")).reply).toBe("Ramesh owes 340 rupees.");
   });
 });
+
+describe("optional LLM fallback", () => {
+  it("uses the LLM only when rules are unsure, and still applies the normal checks", async () => {
+    let calls = 0;
+    const llmFlow = new Flow(store, async () => {
+      calls++;
+      return { intent: "add_credit", customer_name: "Ramesh", customer_tag: null, amount: 60, amount_alternatives: [], note: null, confidence: 0.9 };
+    });
+    const s = await llmFlow.handle({ text: "woh chashme wale bhaiya saath rupaye ka le gaye the" });
+    expect(s.type).toBe("saved");
+    expect(bal("Ramesh")).toBe(400);
+    await llmFlow.handle({ text: "Ramesh ne 120 udhaar liya" }); // clear: rules only
+    expect(calls).toBe(1);
+  });
+
+  it("keeps the rule result when the LLM fails", async () => {
+    const llmFlow = new Flow(store, async () => null);
+    expect((await llmFlow.handle({ text: "aaj mausam accha hai" })).type).toBe("unknown");
+  });
+
+  it("skips the LLM when rate limited", async () => {
+    let calls = 0;
+    const llmFlow = new Flow(store, async () => { calls++; return null; });
+    await llmFlow.handle({ text: "aaj mausam accha hai", allow_llm: false });
+    expect(calls).toBe(0);
+  });
+});
