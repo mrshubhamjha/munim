@@ -130,8 +130,13 @@ export function VoicePanel({ lang, engine, onChanged }: { lang: Lang; engine: En
     }
   }, [lang, onTranscript]);
 
+  const starting = useRef(false);
+  const stopRequested = useRef(false);
+
   const start = useCallback(async () => {
-    if (listening || busy) return;
+    if (listening || busy || starting.current) return;
+    starting.current = true;
+    stopRequested.current = false;
     stopSpeaking();
     setNotice(null);
     setPartial("");
@@ -139,16 +144,23 @@ export function VoicePanel({ lang, engine, onChanged }: { lang: Lang; engine: En
     levels.current = [];
     startedAt.current = performance.now();
     setListening(true);
-    if (canWispr) {
-      wispr.current = await startWisprRecording(onLevel);
-      if (wispr.current) return;
-      setNotice("Mic nahi khula, browser speech use kar rahe hain.");
+    try {
+      if (canWispr) {
+        wispr.current = await startWisprRecording(onLevel, lang);
+        if (wispr.current) return;
+        setNotice("Mic nahi khula, browser speech use kar rahe hain.");
+      }
+      if (hasBrowserSpeech) await startBrowser();
+      else { setListening(false); setTyping(true); }
+    } finally {
+      starting.current = false;
+      // Released while the mic was still opening.
+      if (stopRequested.current) stopRef.current();
     }
-    if (hasBrowserSpeech) await startBrowser();
-    else { setListening(false); setTyping(true); }
-  }, [listening, busy, canWispr, hasBrowserSpeech, startBrowser]);
+  }, [listening, busy, canWispr, hasBrowserSpeech, startBrowser, lang]);
 
   const stop = useCallback(async () => {
+    if (starting.current) { stopRequested.current = true; return; }
     if (wispr.current) {
       const rec = wispr.current;
       wispr.current = null;
@@ -162,8 +174,8 @@ export function VoicePanel({ lang, engine, onChanged }: { lang: Lang; engine: En
       if (r.ok) {
         onTranscript(r.text, null, "wispr", r.ms);
       } else {
-        // Wispr failed or is slow: fall back to browser speech for this attempt.
-        setNotice(`${r.reason}. Browser speech se dobara boliye.`);
+        // Wispr failed or is slow: use browser speech for this attempt.
+        setNotice(`${r.reason}. Browser speech se dobara boliye (rokne ke liye mic tap karein).`);
         if (hasBrowserSpeech) {
           setListening(true);
           toggleMode.current = true;
@@ -174,6 +186,8 @@ export function VoicePanel({ lang, engine, onChanged }: { lang: Lang; engine: En
     }
     session.current?.stop();
   }, [onTranscript, hasBrowserSpeech, startBrowser]);
+  const stopRef = useRef(stop);
+  stopRef.current = stop;
 
   function onLevel(v: number) {
     setLevel(v);
@@ -192,7 +206,7 @@ export function VoicePanel({ lang, engine, onChanged }: { lang: Lang; engine: En
   };
   const onUp = (e: PointerEvent) => {
     e.preventDefault();
-    if (!listening && !wispr.current && !session.current) return;
+    if (!listening && !starting.current && !wispr.current && !session.current) return;
     if (Date.now() - pressAt.current < 350) { toggleMode.current = true; return; } // a tap: keep listening until the next tap
     if (!toggleMode.current) stop();
   };

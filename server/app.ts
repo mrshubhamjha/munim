@@ -5,6 +5,7 @@ import { resetDemo, type DB } from "./db";
 import { Store } from "./store";
 import { parseCommand } from "./parser";
 import { Flow, type LlmParse } from "./flow";
+import { transcribeWithWispr, buildDictionary, WisprError } from "./wispr";
 
 export interface AppConfig {
   wisprKey: string;
@@ -24,7 +25,25 @@ export function createApp(db: DB, config: AppConfig = readConfig(), llm: LlmPars
   const store = new Store(db);
   const flow = new Flow(store, llm);
   const app = express();
+  app.use("/api/stt", express.json({ limit: "8mb" }));
   app.use(express.json({ limit: "1mb" }));
+
+  // Speech-to-text through Wispr Flow. The key never reaches the browser.
+  app.post("/api/stt", async (req, res) => {
+    if (!config.wisprKey) return res.status(501).json({ error: "key not set" });
+    const audio = typeof req.body?.audio === "string" ? req.body.audio.replace(/^data:[^,]*,/, "") : "";
+    if (!audio) return res.status(400).json({ error: "no audio" });
+    const lang = ["hi", "mr", "en"].includes(req.body?.lang) ? req.body.lang : store.shop().reply_language;
+    try {
+      const r = await transcribeWithWispr(config.wisprKey, audio, lang, buildDictionary(store.customers()));
+      console.log(`[stt] wispr ${r.ms}ms lang=${r.detected_language ?? "?"} chars=${r.text.length}`);
+      res.json({ text: r.text, engine: "wispr", ms: r.ms, detected_language: r.detected_language });
+    } catch (e) {
+      const status = e instanceof WisprError ? e.status : 502;
+      console.warn(`[stt] wispr failed (${status}): ${(e as Error).message}`);
+      res.status(status === 504 ? 504 : 502).json({ error: status === 504 ? "wispr timeout" : "wispr failed" });
+    }
+  });
 
   app.get("/api/health", (_req, res) => {
     res.json({ ok: true });
