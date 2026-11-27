@@ -67,12 +67,12 @@ export function seed(db: DB): void {
       "INSERT INTO customers (shop_id, name, tag, phone, language, created_at) VALUES (?,?,?,?,?,?)",
     );
     const addEntry = db.prepare(
-      "INSERT INTO entries (customer_id, type, amount_paise, note, source, created_at) VALUES (?,?,?,?, 'seed', ?)",
+      "INSERT INTO entries (customer_id, type, amount_paise, note, source, utr, created_at) VALUES (?,?,?,?, 'seed', ?, ?)",
     );
     // Placeholder phone numbers (not real people).
     const people: Array<{
       name: string; tag: string | null; phone: string | null; lang: string;
-      entries: Array<[type: "credit" | "payment", rupees: number, note: string, daysAgo: number, hoursAgo?: number]>;
+      entries: Array<[type: "credit" | "payment", rupees: number, note: string, daysAgo: number, hoursAgo?: number, utr?: string]>;
     }> = [
       { name: "Ramesh", tag: "chashme wala", phone: "9800000001", lang: "hi",
         entries: [["credit", 200, "saaman", 20], ["credit", 240, "doodh, bread", 8], ["payment", 100, "cash", 3]] }, // 340
@@ -83,14 +83,14 @@ export function seed(db: DB): void {
       { name: "Pinky", tag: null, phone: null, lang: "hi",
         entries: [["credit", 80, "biscuit", 0, 1]] }, // 80
       { name: "Imran bhai", tag: null, phone: "9800000005", lang: "hi",
-        entries: [["credit", 500, "tel", 15], ["payment", 500, "UPI", 4]] }, // 0
+        entries: [["credit", 500, "tel", 15], ["payment", 500, "UPI", 4, 0, "633455551111"]] }, // 0 (UTR reused by the duplicate sample SMS)
     ];
     for (const p of people) {
       const firstDays = Math.max(...p.entries.map((e) => e[3]));
       const c = addCustomer.run(shopId, p.name, p.tag, p.phone, p.lang, ago(firstDays + 1));
       const cid = Number(c.lastInsertRowid);
-      for (const [type, rupees, note, days, hours] of p.entries) {
-        addEntry.run(cid, type, rupees * 100, note, ago(days, hours ?? 2));
+      for (const [type, rupees, note, days, hours, utr] of p.entries) {
+        addEntry.run(cid, type, rupees * 100, note, utr ?? null, ago(days, hours || 2));
       }
       if (p.name === "Ramesh") {
         db.prepare("INSERT INTO customer_aliases (customer_id, kind, value) VALUES (?, 'upi_payer', 'R KUMAR')").run(cid);

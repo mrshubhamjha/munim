@@ -5,6 +5,7 @@ import { resetDemo, type DB } from "./db";
 import { Store } from "./store";
 import { parseCommand } from "./parser";
 import { Flow, type LlmParse } from "./flow";
+import { Payments, SAMPLE_SMS } from "./payments";
 import { transcribeWithWispr, buildDictionary, WisprError } from "./wispr";
 
 export interface AppConfig {
@@ -24,6 +25,7 @@ export function readConfig(env = process.env): AppConfig {
 export function createApp(db: DB, config: AppConfig = readConfig(), llm: LlmParse | null = null) {
   const store = new Store(db);
   const flow = new Flow(store, llm);
+  const payments = new Payments(store);
   const app = express();
   app.use("/api/stt", express.json({ limit: "8mb" }));
   app.use(express.json({ limit: "1mb" }));
@@ -111,6 +113,15 @@ export function createApp(db: DB, config: AppConfig = readConfig(), llm: LlmPars
 
   app.post("/api/entries/:id/undo", (req, res) => {
     res.json(flow.undo(Number(req.params.id)));
+  });
+
+  app.get("/api/payments/samples", (_req, res) => res.json(SAMPLE_SMS));
+  app.get("/api/payments/recent", (_req, res) => res.json(store.recentPayments(10)));
+  app.post("/api/payments/sms", (req, res) => res.json(payments.check(String(req.body?.text ?? ""))));
+  app.post("/api/payments/confirm", (req, res) => {
+    const b = req.body ?? {};
+    const r = payments.confirm({ customer_id: Number(b.customer_id), amount: Number(b.amount), payer: b.payer ?? null, vpa: b.vpa ?? null, utr: b.utr ?? null });
+    res.status(r.ok ? 200 : 409).json(r);
   });
 
   app.post("/api/reminders", (req, res) => {
