@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, type AppState } from "../api";
 import { go } from "../App";
-import { getRate, getVoicePref, onVoicesChanged, pickVoice, rankVoices, setRate, setVoicePref, speak, speechTextFor, type Lang } from "../voice";
+import { getRate, getVoicePref, onVoicesChanged, pickVoice, rankVoices, serverSpeechText, serverTtsAvailable, setRate, setVoiceEngine, setVoicePref, speak, speechTextFor, usingServerVoice, type Lang } from "../voice";
 
 const SAMPLE: Record<Lang, string> = {
   hi: "Ramesh ke 120 rupaye udhaar likh diye. Ab kul 460 baaki.",
@@ -16,15 +16,21 @@ function VoiceSettings({ lang }: { lang: Lang }) {
   const pref = getVoicePref(lang);
   const current = pickVoice(lang);
   const rate = getRate();
-  const spoken = speechTextFor(SAMPLE[lang], lang, current);
+  const server = usingServerVoice();
+  const spoken = server ? serverSpeechText(SAMPLE[lang], lang) : speechTextFor(SAMPLE[lang], lang, current);
   const hasNative = voices.some((v) => v.lang.toLowerCase().replace("_", "-").startsWith(lang === "en" ? "en" : lang === "mr" ? "mr" : "hi"));
   return (
     <div className="field">
       <label htmlFor="voice">Jawab ki awaaz (Voice)</label>
-      <select id="voice" className="input" value={pref ?? ""} onChange={(e) => { setVoicePref(lang, e.target.value || null); bump((n) => n + 1); }}>
+      <div className="seg" role="group" aria-label="Voice engine">
+        <button aria-pressed={server} disabled={!serverTtsAvailable()} onClick={() => { setVoiceEngine("sarvam"); bump((n) => n + 1); }}>Sarvam AI (natural)</button>
+        <button aria-pressed={!server} onClick={() => { setVoiceEngine("browser"); bump((n) => n + 1); }}>Browser</button>
+      </div>
+      {!serverTtsAvailable() && <div className="small muted">Sarvam key not set: browser ki awaaz chalegi.</div>}
+      {!server && <select id="voice" className="input" value={pref ?? ""} onChange={(e) => { setVoicePref(lang, e.target.value || null); bump((n) => n + 1); }}>
         <option value="">Auto: {voices[0] ? `${voices[0].name} (${voices[0].lang})` : "browser default"}</option>
         {voices.map((v) => <option key={v.name} value={v.name}>{v.name} ({v.lang}){v.localService ? "" : " · online"}</option>)}
-      </select>
+      </select>}
       <div className="seg" role="group" aria-label="Speed">
         {([[0.85, "Dheere"], [0.95, "Normal"], [1.1, "Tez"]] as const).map(([r, l]) => (
           <button key={r} aria-pressed={Math.abs(rate - r) < 0.01} onClick={() => { setRate(r); bump((n) => n + 1); }}>{l}</button>
@@ -32,7 +38,7 @@ function VoiceSettings({ lang }: { lang: Lang }) {
       </div>
       <button className="btn" onClick={() => speak(SAMPLE[lang], lang)}>🔊 Awaaz test karein</button>
       <div className="small muted">Bolega: “{spoken}”</div>
-      {!hasNative && lang !== "en" && (
+      {!server && !hasNative && lang !== "en" && (
         <div className="notice small">
           Is browser mein {lang === "mr" ? "Marathi/Hindi" : "Hindi"} awaaz nahi mili. Behtar awaaz ke liye Chrome (Google हिन्दी) ya Edge (Microsoft Swara Natural) use karein.
         </div>

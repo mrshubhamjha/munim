@@ -5,6 +5,7 @@ import { Customers } from "./screens/Customers";
 import { CustomerDetail } from "./screens/CustomerDetail";
 import { Payments } from "./screens/Payments";
 import { Settings } from "./screens/Settings";
+import { setServerTts } from "./voice";
 
 export type Route =
   | { name: "home" }
@@ -34,7 +35,9 @@ export function App() {
 
   const refresh = useCallback(async () => {
     try {
-      setState(await api.get<AppState>("/api/state"));
+      const st = await api.get<AppState>("/api/state");
+      setServerTts(!!st.keys.tts);
+      setState(st);
       setError(null);
     } catch (e) {
       setError((e as Error).message);

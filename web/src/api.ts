@@ -14,7 +14,7 @@ export interface Entry {
 export interface AppState {
   shop: Shop;
   totals: { total_paise: number; customers_with_due: number; customer_count: number };
-  keys: { wispr: boolean; llm: boolean };
+  keys: { wispr: boolean; llm: boolean; tts: boolean };
 }
 
 async function req<T>(method: string, url: string, body?: unknown): Promise<T> {

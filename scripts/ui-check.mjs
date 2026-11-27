@@ -40,6 +40,19 @@ const mock = http.createServer((req, res) => {
   });
 });
 
+/* ---------- mock Sarvam TTS: records the text, returns the fake-mic WAV as audio ---------- */
+let sarvamSeen = [];
+const sarvamMock = http.createServer((req, res) => {
+  let body = "";
+  req.on("data", (c) => (body += c));
+  req.on("end", () => {
+    const j = JSON.parse(body || "{}");
+    sarvamSeen.push({ key: req.headers["api-subscription-key"], text: j.text, lang: j.language_code, model: j.model });
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({ request_id: "mock", audios: [fs.readFileSync(MIC_WAV).toString("base64")] }));
+  });
+});
+
 async function startServer(port, env) {
   const db = path.join(os.tmpdir(), `munim-ui-${port}-${Date.now()}.db`);
   const p = spawn(process.execPath, ["server/dist/index.js"], { env: { ...process.env, PORT: String(port), DB_PATH: db, ...env }, stdio: "pipe" });
@@ -194,12 +207,18 @@ const phone = { viewport: { width: 412, height: 915 }, deviceScaleFactor: 2, isM
 /* ================= Run B: Wispr path with a fake mic and a mock Wispr API ================= */
 if (MIC_WAV) {
   await new Promise((r) => mock.listen(3199, r));
-  const server = await startServer(3102, { WISPR_API_KEY: "test-key", WISPR_API_URL: "http://localhost:3199/api" });
+  await new Promise((r) => sarvamMock.listen(3198, r));
+  const server = await startServer(3102, { WISPR_API_KEY: "test-key", WISPR_API_URL: "http://localhost:3199/api", SARVAM_API_KEY: "sarvam-test", SARVAM_API_URL: "http://localhost:3198/tts" });
   const mb = await micBrowser();
   const ctx = await mb.newContext({ ...phone, permissions: ["microphone"] });
   const page = await ctx.newPage();
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
+  await page.addInitScript(() => {
+    window.__played = [];
+    const play = HTMLMediaElement.prototype.play;
+    HTMLMediaElement.prototype.play = function () { window.__played.push(this.src); return play.call(this); };
+  });
   await page.goto("http://localhost:3102");
   await page.getByText("Kul udhaar baaki").waitFor();
   check("badge says Wispr Flow with a key", (await page.locator(".badge").innerText()).includes("Speech: Wispr Flow"));
@@ -223,6 +242,11 @@ if (MIC_WAV) {
   check("Wispr got Bearer key, language and names", wisprSeen?.auth === "Bearer test-key" && JSON.stringify(wisprSeen.language) === '["hi","en"]' && wisprSeen.dictionary?.includes("Ramesh"));
   check("audio length about the hold time", wisprSeen && wisprSeen.seconds > 1.5 && wisprSeen.seconds < 4, `${wisprSeen?.seconds.toFixed(2)} s`);
   check("today's card says heard via Wispr", await page.getByText("heard: “Ramesh ne 120 ka saaman liya, udhaar”").isVisible());
+  await page.waitForFunction(() => window.__played.length > 0, null, { timeout: 10000 }).catch(() => {});
+  const played = await page.evaluate(() => window.__played.length);
+  const said = sarvamSeen[sarvamSeen.length - 1];
+  check("reply spoken with Sarvam voice (audio played)", played > 0, `${played} played`);
+  check("Sarvam got Devanagari text, hi-IN, bulbul:v3, key", !!said && said.text === "रमेश के 120 रुपये उधार लिख दिए. अब कुल 460 बाकी." && said.lang === "hi-IN" && said.model === "bulbul:v3" && said.key === "sarvam-test", JSON.stringify(said));
   check("no page errors (Wispr run)", errors.length === 0, errors.join(" | "));
 
   // Wispr down → fallback notice
@@ -238,6 +262,7 @@ if (MIC_WAV) {
 
   await ctx.close();
   await mb.close();
+  sarvamMock.close();
   server.kill();
 }
 

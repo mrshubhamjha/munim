@@ -32,6 +32,9 @@ No `.env` file or keys are needed. On first start, Munim seeds a demo shop, **Sh
 | Variable | What it does | Without it |
 |---|---|---|
 | `WISPR_API_KEY` | Speech-to-text through **Wispr Flow** | The app uses the browser's Web Speech API (`hi-IN`, `mr-IN` or `en-IN`), and the badge reads "Speech: Browser (Wispr key not set)" |
+| `SARVAM_API_KEY` | Natural Hindi/Marathi/English voice replies through **Sarvam AI Bulbul** | Replies use the browser's built-in voice, which sounds more robotic |
+| `SARVAM_MODEL` | Sarvam TTS model | `bulbul:v3` |
+| `SARVAM_SPEAKER` | Sarvam voice name (e.g. `shubh`, `priya`, `ritu`, `aditya`) | Sarvam's default (`shubh`) |
 | `LLM_API_KEY` | Anthropic API key, used only when the rule parser is unsure | Rule-based parser only (it handles the whole core flow) |
 | `LLM_MODEL` | Claude model for the LLM fallback | `claude-haiku-5-5` |
 | `RATE_LIMIT_PER_MINUTE` | Wispr/LLM requests per minute per IP | `20` |
@@ -55,6 +58,15 @@ Wispr Flow is the main speech engine.
 Settings has a **Speech engine: Wispr Flow / Browser** toggle, so you can compare both engines on the same sentence.
 
 **Differences from SPEC.md, following the Wispr docs:** `language` is an array of ISO 639-1 codes, not a single value. Wispr's REST response has no confidence score, so the "Yeh suna… Sahi hai?" check for low STT confidence applies only to browser speech; for Wispr, an unclear transcript shows the same editable box through the "Samjha nahi" path. We use API-key auth from the backend rather than Wispr's client-token auth, because the key must stay on the server anyway.
+
+## Voice replies
+
+Every reply is spoken as well as shown.
+
+- **With `SARVAM_API_KEY`:** the server sends the reply to Sarvam AI's Bulbul text-to-speech (`POST https://api.sarvam.ai/text-to-speech`) and the browser plays the audio. Hindi and Marathi replies are converted to Devanagari first (रमेश के 120 रुपये उधार लिख दिए), because Sarvam recommends native script. Repeated replies are cached, and calls are rate-limited.
+- **Without a key, or if Sarvam fails:** the browser's own voice speaks the reply. Hindi/Marathi voices are given Devanagari text, and Munim picks the best available voice. Chrome's "Google हिन्दी" or Edge's "Microsoft Swara (Natural)" sound much better than the basic system voices.
+
+Settings → **Jawab ki awaaz** lets you switch between Sarvam and the browser voice, choose a browser voice and speed, and play a test reply.
 
 ## Example phrases
 

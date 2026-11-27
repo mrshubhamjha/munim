@@ -12,5 +12,6 @@ app.listen(port, () => {
   console.log(`Munim listening on http://localhost:${port}`);
   console.log(`  database: ${DB_PATH}`);
   console.log(`  speech:   ${config.wisprKey ? "Wispr Flow" : "Browser (Wispr key not set)"}`);
+  console.log(`  voice:    ${config.sarvamKey ? `Sarvam ${config.sarvamModel}` : "Browser voice (Sarvam key not set)"}`);
   console.log(`  parser:   rules${config.llmKey ? ` + LLM (${config.llmModel})` : " only (LLM key not set)"}`);
 });

@@ -149,7 +149,36 @@ export function speechTextFor(text: string, lang: Lang, voice: SpeechSynthesisVo
   return text;
 }
 
-export function speak(text: string, lang: Lang) {
+/* ---- natural server voice (Sarvam) with the browser voice as fallback ---- */
+
+let serverTts = false;
+let currentAudio: HTMLAudioElement | null = null;
+let speakSeq = 0;
+const ENGINE_KEY = "munim.voiceEngine";
+
+/** Called with /api/state: true when the server has a Sarvam key. */
+export function setServerTts(available: boolean) {
+  serverTts = available;
+}
+export function serverTtsAvailable(): boolean {
+  return serverTts;
+}
+export function getVoiceEngine(): "sarvam" | "browser" {
+  try { return localStorage.getItem(ENGINE_KEY) === "browser" ? "browser" : "sarvam"; } catch { return "sarvam"; }
+}
+export function setVoiceEngine(e: "sarvam" | "browser") {
+  try { localStorage.setItem(ENGINE_KEY, e); } catch { /* ignore */ }
+}
+export function usingServerVoice(): boolean {
+  return serverTts && getVoiceEngine() === "sarvam";
+}
+
+/** Text sent to the server voice: Devanagari for Hindi/Marathi (Sarvam recommends native script). */
+export function serverSpeechText(text: string, lang: Lang): string {
+  return lang === "en" ? text : toDevanagariSpeech(text);
+}
+
+function speakBrowser(text: string, lang: Lang) {
   if (!("speechSynthesis" in window) || !text) return;
   const v = pickVoice(lang);
   const u = new SpeechSynthesisUtterance(speechTextFor(text, lang, v));
@@ -160,7 +189,44 @@ export function speak(text: string, lang: Lang) {
   setTimeout(() => speechSynthesis.speak(u), 60);
 }
 
+async function speakServer(text: string, lang: Lang, seq: number): Promise<boolean> {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 9000);
+  try {
+    const res = await fetch("/api/tts", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text: serverSpeechText(text, lang), lang, pace: Math.round((getRate() / 0.95) * 100) / 100 }),
+      signal: ctrl.signal,
+    });
+    if (!res.ok) return false;
+    const blob = await res.blob();
+    if (seq !== speakSeq) return true; // a newer reply took over
+    const url = URL.createObjectURL(blob);
+    const audio = new Audio(url);
+    currentAudio = audio;
+    audio.onended = () => URL.revokeObjectURL(url);
+    await audio.play();
+    return true;
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export function speak(text: string, lang: Lang) {
+  if (!text) return;
+  stopSpeaking();
+  const seq = ++speakSeq;
+  if (!usingServerVoice()) return speakBrowser(text, lang);
+  speakServer(text, lang, seq).then((ok) => {
+    if (!ok && seq === speakSeq) speakBrowser(text, lang);
+  });
+}
+
 export function stopSpeaking() {
+  if (currentAudio) { currentAudio.pause(); currentAudio = null; }
   if ("speechSynthesis" in window) speechSynthesis.cancel();
 }
 

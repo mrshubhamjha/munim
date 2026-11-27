@@ -7,12 +7,16 @@ import { parseCommand } from "./parser";
 import { Flow, type LlmParse } from "./flow";
 import { Payments, SAMPLE_SMS } from "./payments";
 import { RateLimiter } from "./ratelimit";
+import { synthesizeSarvam, AudioCache, TtsError, TTS_MAX_CHARS } from "./tts";
 import { transcribeWithWispr, buildDictionary, WisprError } from "./wispr";
 
 export interface AppConfig {
   wisprKey: string;
   llmKey: string;
   llmModel: string;
+  sarvamKey?: string;
+  sarvamModel?: string;
+  sarvamSpeaker?: string;
   /** Requests per minute per IP for paid APIs (Wispr, LLM). */
   perMinute?: number;
   /** Total paid-API requests per day. */
@@ -24,6 +28,9 @@ export function readConfig(env = process.env): AppConfig {
     wisprKey: (env.WISPR_API_KEY || "").trim(),
     llmKey: (env.LLM_API_KEY || "").trim(),
     llmModel: (env.LLM_MODEL || "claude-haiku-5-5").trim(),
+    sarvamKey: (env.SARVAM_API_KEY || "").trim(),
+    sarvamModel: (env.SARVAM_MODEL || "bulbul:v3").trim(),
+    sarvamSpeaker: (env.SARVAM_SPEAKER || "").trim(),
     perMinute: Number(env.RATE_LIMIT_PER_MINUTE) || 20,
     perDay: Number(env.RATE_LIMIT_PER_DAY) || 1000,
   };
@@ -35,6 +42,9 @@ export function createApp(db: DB, config: AppConfig = readConfig(), llm: LlmPars
   const payments = new Payments(store);
   const sttLimit = new RateLimiter(config.perMinute ?? 20, config.perDay ?? 1000);
   const llmLimit = new RateLimiter(config.perMinute ?? 20, config.perDay ?? 1000);
+  // Every reply is spoken, so TTS gets twice the STT allowance.
+  const ttsLimit = new RateLimiter((config.perMinute ?? 20) * 2, (config.perDay ?? 1000) * 2);
+  const ttsCache = new AudioCache();
   const app = express();
   app.set("trust proxy", 1); // real client IP behind Railway/Render proxies
   app.use("/api/stt", express.json({ limit: "8mb" }));
@@ -66,7 +76,7 @@ export function createApp(db: DB, config: AppConfig = readConfig(), llm: LlmPars
     res.json({
       shop: store.shop(),
       totals: store.totals(),
-      keys: { wispr: !!config.wisprKey, llm: !!config.llmKey },
+      keys: { wispr: !!config.wisprKey, llm: !!config.llmKey, tts: !!config.sarvamKey },
     });
   });
 
@@ -139,6 +149,31 @@ export function createApp(db: DB, config: AppConfig = readConfig(), llm: LlmPars
 
   app.post("/api/reminders", (req, res) => {
     res.json(flow.sendReminder(Number(req.body?.customer_id)));
+  });
+
+  // Natural voice replies through Sarvam AI. 501 without a key: the browser voice is used.
+  app.post("/api/tts", async (req, res) => {
+    if (!config.sarvamKey) return res.status(501).json({ error: "key not set" });
+    const text = String(req.body?.text ?? "").trim();
+    const lang = ["hi", "mr", "en"].includes(req.body?.lang) ? req.body.lang : "hi";
+    const pace = Number.isFinite(req.body?.pace) ? Number(req.body.pace) : 1;
+    if (!text || text.length > TTS_MAX_CHARS) return res.status(400).json({ error: "bad text" });
+    const cacheKey = `${lang}|${pace}|${text}`;
+    let audio = ttsCache.get(cacheKey);
+    if (!audio) {
+      if (!ttsLimit.allow(req.ip ?? "?")) return res.status(429).json({ error: "rate limited" });
+      try {
+        const t0 = Date.now();
+        audio = await synthesizeSarvam({ apiKey: config.sarvamKey, model: config.sarvamModel || "bulbul:v3", speaker: config.sarvamSpeaker || undefined }, text, lang, pace);
+        console.log(`[tts] sarvam ${Date.now() - t0}ms chars=${text.length}`);
+        ttsCache.set(cacheKey, audio);
+      } catch (e) {
+        const status = e instanceof TtsError ? e.status : 502;
+        console.warn(`[tts] sarvam failed (${status}): ${(e as Error).message}`);
+        return res.status(502).json({ error: "tts failed" });
+      }
+    }
+    res.set("Content-Type", "audio/mpeg").set("Cache-Control", "private, max-age=86400").send(audio);
   });
 
   // Rule parser only (debug / text box).
