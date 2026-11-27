@@ -86,7 +86,9 @@ export function createApp(db: DB, config: AppConfig = readConfig(), llm: LlmPars
   app.patch("/api/customers/:id", (req, res) => {
     const id = Number(req.params.id);
     if (!store.customer(id)) return res.status(404).json({ error: "not found" });
-    res.json(flow.setPhone(id, String(req.body?.phone ?? "")));
+    const step = flow.setPhone(id, String(req.body?.phone ?? ""));
+    if (!step.ok) return res.status(400).json({ error: step.reply });
+    res.json(step);
   });
 
   // Voice (or typed) command, or an answer to a pending question.

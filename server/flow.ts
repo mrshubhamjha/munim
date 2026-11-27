@@ -431,11 +431,11 @@ export class Flow {
   }
 
   /** Add a phone number to a customer (tap from the "no number" prompt). */
-  setPhone(customerId: number, phone: string): Step {
+  setPhone(customerId: number, phone: string): { ok: boolean; type: "info"; reply: string } {
     const p = parsePhone(phone);
-    if (!p) return { type: "info", reply: this.lang() === "en" ? "That is not a valid 10-digit mobile number." : "Yeh 10 ank ka sahi mobile number nahi hai." };
+    if (!p) return { ok: false, type: "info", reply: this.lang() === "en" ? "That is not a valid 10-digit mobile number." : "Yeh 10 ank ka sahi mobile number nahi hai." };
     this.store.setPhone(customerId, p);
-    return { type: "info", reply: R.phoneSaved(this.lang()) };
+    return { ok: true, type: "info", reply: R.phoneSaved(this.lang()) };
   }
 
   /* ------------------------- undo / correction ------------------------- */
