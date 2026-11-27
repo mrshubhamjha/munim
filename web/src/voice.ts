@@ -1,3 +1,5 @@
+import { toDevanagariSpeech } from "./speechText";
+
 /* Browser speech helpers: Web Speech recognition, speech synthesis, mic level. */
 
 export type Lang = "hi" | "mr" | "en";
@@ -80,30 +82,82 @@ export function startBrowserRecognition(
 /* ------------------------------ speaking ------------------------------ */
 
 let voicesCache: SpeechSynthesisVoice[] = [];
+const voiceListeners = new Set<() => void>();
 function loadVoices() {
   if (!("speechSynthesis" in window)) return;
   voicesCache = speechSynthesis.getVoices();
+  voiceListeners.forEach((f) => f());
 }
 if (typeof window !== "undefined" && "speechSynthesis" in window) {
   loadVoices();
-  speechSynthesis.onvoiceschanged = loadVoices;
+  speechSynthesis.addEventListener?.("voiceschanged", loadVoices);
 }
 
-function pickVoice(lang: Lang): SpeechSynthesisVoice | null {
+export function onVoicesChanged(f: () => void): () => void {
+  voiceListeners.add(f);
+  return () => voiceListeners.delete(f);
+}
+
+const norm = (l: string) => l.toLowerCase().replace("_", "-");
+const QUALITY = /google|natural|neural|online|premium|enhanced|wavenet|siri/i;
+
+/** Voices that suit a reply language, best first. */
+export function rankVoices(lang: Lang): SpeechSynthesisVoice[] {
   const want = BCP47[lang].toLowerCase();
-  const byLang = (l: string) => voicesCache.find((v) => v.lang.toLowerCase().replace("_", "-") === l);
-  // Marathi voices are rare; Hindi reads Roman Marathi acceptably, then English (India).
-  return byLang(want) || (lang === "mr" ? byLang("hi-in") : null) || byLang("en-in") || voicesCache.find((v) => v.lang.toLowerCase().startsWith("en")) || null;
+  const score = (v: SpeechSynthesisVoice) => {
+    const l = norm(v.lang);
+    let s = 0;
+    if (l === want) s += 100;
+    else if (lang === "mr" && l === "hi-in") s += 70; // Hindi voice reads Devanagari Marathi well
+    else if (l === "en-in") s += lang === "en" ? 90 : 30;
+    else if (l.startsWith(want.slice(0, 2))) s += 60;
+    else if (l.startsWith("en")) s += 10;
+    else return -1;
+    if (QUALITY.test(v.name)) s += 25;
+    if (!v.localService) s += 3;
+    return s;
+  };
+  return voicesCache.map((v) => [v, score(v)] as const).filter(([, s]) => s >= 0).sort((a, b) => b[1] - a[1]).map(([v]) => v);
+}
+
+const PREF_KEY = (lang: Lang) => `munim.voice.${lang}`;
+const RATE_KEY = "munim.rate";
+
+export function getVoicePref(lang: Lang): string | null {
+  try { return localStorage.getItem(PREF_KEY(lang)); } catch { return null; }
+}
+export function setVoicePref(lang: Lang, name: string | null) {
+  try { name ? localStorage.setItem(PREF_KEY(lang), name) : localStorage.removeItem(PREF_KEY(lang)); } catch { /* ignore */ }
+}
+export function getRate(): number {
+  try { return Number(localStorage.getItem(RATE_KEY)) || 0.95; } catch { return 0.95; }
+}
+export function setRate(r: number) {
+  try { localStorage.setItem(RATE_KEY, String(r)); } catch { /* ignore */ }
+}
+
+export function pickVoice(lang: Lang): SpeechSynthesisVoice | null {
+  const ranked = rankVoices(lang);
+  const pref = getVoicePref(lang);
+  return (pref && ranked.find((v) => v.name === pref)) || ranked[0] || null;
+}
+
+/** The text actually spoken: Devanagari for Hindi/Marathi voices. */
+export function speechTextFor(text: string, lang: Lang, voice: SpeechSynthesisVoice | null): string {
+  const vl = voice ? norm(voice.lang) : BCP47[lang].toLowerCase();
+  if (lang !== "en" && (vl.startsWith("hi") || vl.startsWith("mr"))) return toDevanagariSpeech(text);
+  return text;
 }
 
 export function speak(text: string, lang: Lang) {
   if (!("speechSynthesis" in window) || !text) return;
-  speechSynthesis.cancel();
-  const u = new SpeechSynthesisUtterance(text);
   const v = pickVoice(lang);
+  const u = new SpeechSynthesisUtterance(speechTextFor(text, lang, v));
   if (v) { u.voice = v; u.lang = v.lang; } else u.lang = BCP47[lang];
-  u.rate = 1;
-  speechSynthesis.speak(u);
+  u.rate = getRate();
+  speechSynthesis.cancel();
+  // Chrome sometimes drops an utterance queued in the same tick as cancel().
+  setTimeout(() => speechSynthesis.speak(u), 60);
 }
 
 export function stopSpeaking() {

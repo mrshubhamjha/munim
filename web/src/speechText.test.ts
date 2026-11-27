@@ -1,0 +1,17 @@
+import { describe, it, expect } from "vitest";
+import { toDevanagariSpeech, romanToDevanagari } from "./speechText";
+
+describe("speech text for Hindi/Marathi voices", () => {
+  it.each([
+    ["Ramesh ke 120 rupaye udhaar likh diye. Ab kul 460 baaki.", "रमेश के 120 रुपये उधार लिख दिए. अब कुल 460 बाकी."],
+    ["Kul 1,770 rupaye udhaar baaki hai, 4 logon par.", "कुल 1770 रुपये उधार बाकी है, 4 लोगों पर."],
+    ["Rakesh ya Ramesh?", "राकेश या रमेश?"],
+    ["Naresh naya customer hai? Number boliye ya skip boliye.", "नरेश नया कस्टमर है? नंबर बोलिए या स्किप बोलिए."],
+    ["Awaaz saaf nahi aayi, dobara boliye.", "आवाज़ साफ़ नहीं आई, दोबारा बोलिए."],
+    ["Sunita didi yanchi 1,200 rupaye baaki aahe.", "सुनीता दीदी यांची 1200 रुपये बाकी आहे."],
+  ])("%s", (a, b) => expect(toDevanagariSpeech(a)).toBe(b));
+
+  it("transliterates unknown names", () => {
+    expect(["Naresh", "Kavita", "Anil", "Deepak"].map(romanToDevanagari)).toEqual(["नरेश", "कविता", "अनिल", "दीपक"]);
+  });
+});
