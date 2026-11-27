@@ -1,3 +1,5 @@
+import { loadDotEnv } from "./env";
+loadDotEnv();
 import { openDb, DB_PATH } from "./db";
 import { createApp, readConfig } from "./app";
 import { createLlmParser } from "./llm";
