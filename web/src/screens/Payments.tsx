@@ -3,6 +3,8 @@ import { api, type AppState, type Customer, type Entry } from "../api";
 import { rupees } from "../format";
 import { speak } from "../voice";
 import { EntryCard } from "./EntryCard";
+import { isNative, recentUpiSms, smsPermission, startUpiSmsWatcher, takePendingSms, UPI_SMS_EVENT, type Sms as PhoneSms } from "../native";
+import { go } from "../App";
 
 interface Sms { amount: number | null; payer: string | null; vpa: string | null; utr: string | null }
 interface Match { customer: Customer; via: "alias" | "name" | "due"; score: number }
@@ -22,10 +24,30 @@ export function Payments({ state, refresh }: { state: AppState; refresh: () => P
   const lang = state.shop.reply_language;
 
   const loadRecent = useCallback(async () => setRecent(await api.get<Entry[]>("/api/payments/recent")), []);
+  const native = isNative();
+  const [smsOn, setSmsOn] = useState<boolean | null>(null);
+  const [inbox, setInbox] = useState<PhoneSms[] | null>(null);
   useEffect(() => {
     api.get<Array<{ label: string; text: string }>>("/api/payments/samples").then(setSamples);
     loadRecent();
   }, [loadRecent]);
+
+  // Android app: match UPI SMS as they arrive.
+  useEffect(() => {
+    if (!native) return;
+    smsPermission(false).then(setSmsOn);
+    const handle = () => { const sms = takePendingSms(); if (sms) check(sms.body); };
+    handle();
+    window.addEventListener(UPI_SMS_EVENT, handle);
+    return () => window.removeEventListener(UPI_SMS_EVENT, handle);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [native]);
+
+  const enableSms = async () => {
+    const ok = await smsPermission(true);
+    setSmsOn(ok);
+    if (ok) await startUpiSmsWatcher(() => go({ name: "payments" }));
+  };
 
   const check = async (sms: string) => {
     setDone(null);
@@ -57,8 +79,27 @@ export function Payments({ state, refresh }: { state: AppState; refresh: () => P
     <>
       <header className="topbar"><h1>Payments</h1></header>
       <main className="content">
+        {native && (
+          <div className="card auto-sms">
+            <div className="step-reply">📩 Auto UPI SMS {smsOn ? "ON" : "OFF"}</div>
+            <div className="small muted">
+              {smsOn ? "Bank ka UPI SMS aate hi Munim apne aap customer se milayega." : "Permission dein, phir bank ke UPI SMS apne aap padhe jayenge. SMS sirf Munim ke server par match ke liye jaata hai."}
+            </div>
+            <div className="btn-row">
+              {!smsOn && <button className="btn primary" onClick={enableSms}>SMS permission dein</button>}
+              {smsOn && <button className="btn" onClick={async () => setInbox(await recentUpiSms())}>Inbox se UPI SMS dikhayein</button>}
+            </div>
+            {inbox && inbox.length === 0 && <div className="muted small">Inbox mein koi UPI credit SMS nahi mila.</div>}
+            {inbox?.map((m) => (
+              <button key={m.date + m.body.slice(0, 20)} className="cust-row sample" onClick={() => check(m.body)}>
+                <div className="name">{m.address}</div>
+                <div className="tag sample-text">{m.body}</div>
+              </button>
+            ))}
+          </div>
+        )}
         <div className="field">
-          <label htmlFor="sms">Paste payment SMS</label>
+          <label htmlFor="sms">{native ? "Ya SMS yahan paste karein" : "Paste payment SMS"}</label>
           <textarea id="sms" className="input" value={text} onChange={(e) => setText(e.target.value)} placeholder="Rs.120.00 credited to your A/c … by UPI from R KUMAR (UPI Ref No 6334…)" />
         </div>
         <div className="btn-row">

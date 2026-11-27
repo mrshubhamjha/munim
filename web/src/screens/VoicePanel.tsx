@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState, type PointerEvent, type FormE
 import { api } from "../api";
 import { getRecognitionCtor, speak, startBrowserRecognition, startLevelMeter, stopSpeaking, type BrowserSession, type Lang, type LevelMeter } from "../voice";
 import { startWisprRecording, type WisprRecording } from "../wispr";
+import { nativeSpeechAvailable, startNativeSpeech, type NativeListening } from "../native";
+import { BCP47 } from "../voice";
 
 /* Server step types (see server/flow.ts) */
 interface Option { label: string; value: string; sub?: string }
@@ -44,7 +46,11 @@ export function VoicePanel({ lang, engine, onChanged }: { lang: Lang; engine: En
   const levels = useRef<number[]>([]);
   const startedAt = useRef(0);
 
-  const hasBrowserSpeech = !!getRecognitionCtor();
+  const nativeSession = useRef<NativeListening | null>(null);
+  const [nativeSR, setNativeSR] = useState(false);
+  useEffect(() => { nativeSpeechAvailable().then(setNativeSR); }, []);
+  // Android app: the phone's recognizer stands in for the Web Speech API.
+  const hasBrowserSpeech = !!getRecognitionCtor() || nativeSR;
   const canWispr = engine === "wispr" && typeof MediaRecorder !== "undefined" && !!navigator.mediaDevices;
   const noVoiceAtAll = !hasBrowserSpeech && !canWispr;
 
@@ -107,6 +113,16 @@ export function VoicePanel({ lang, engine, onChanged }: { lang: Lang; engine: En
 
   const startBrowser = useCallback(async () => {
     const t0 = performance.now();
+    if (nativeSR) {
+      nativeSession.current = await startNativeSpeech(BCP47[lang], (p) => setPartial(p));
+      if (!nativeSession.current) {
+        setListening(false);
+        setNotice("Mic ki permission nahi mili.");
+        setTyping(true);
+      }
+      startedAt.current = t0;
+      return;
+    }
     // Android Chrome can't share the mic between getUserMedia and speech
     // recognition, so the level meter is skipped there.
     if (!/Android/i.test(navigator.userAgent)) meter.current = await startLevelMeter(onLevel);
@@ -128,7 +144,7 @@ export function VoicePanel({ lang, engine, onChanged }: { lang: Lang; engine: En
       setListening(false);
       setTyping(true);
     }
-  }, [lang, onTranscript]);
+  }, [lang, onTranscript, nativeSR]);
 
   const starting = useRef(false);
   const stopRequested = useRef(false);
@@ -184,6 +200,15 @@ export function VoicePanel({ lang, engine, onChanged }: { lang: Lang; engine: En
       }
       return;
     }
+    if (nativeSession.current) {
+      const s = nativeSession.current;
+      nativeSession.current = null;
+      setListening(false);
+      const t0 = startedAt.current;
+      const text = await s.stop();
+      onTranscript(text, null, "android", Math.round(performance.now() - t0));
+      return;
+    }
     session.current?.stop();
   }, [onTranscript, hasBrowserSpeech, startBrowser]);
   const stopRef = useRef(stop);
@@ -206,7 +231,7 @@ export function VoicePanel({ lang, engine, onChanged }: { lang: Lang; engine: En
   };
   const onUp = (e: PointerEvent) => {
     e.preventDefault();
-    if (!listening && !starting.current && !wispr.current && !session.current) return;
+    if (!listening && !starting.current && !wispr.current && !session.current && !nativeSession.current) return;
     if (Date.now() - pressAt.current < 350) { toggleMode.current = true; return; } // a tap: keep listening until the next tap
     if (!toggleMode.current) stop();
   };

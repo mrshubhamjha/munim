@@ -240,3 +240,4 @@ textarea.input { min-height: 110px; resize: vertical; font-size: 16px; }
 .sample-text { font-size: 13px; overflow-wrap: anywhere; }
 .option-btn.primary { background: var(--brand); color: var(--brand-ink); border-color: var(--brand); }
 .badges { display: flex; flex-wrap: wrap; gap: 8px; }
+.auto-sms { display: flex; flex-direction: column; gap: 10px; }

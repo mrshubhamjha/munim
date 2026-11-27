@@ -130,9 +130,27 @@ SQLite (entries, customers, aliases, voice_commands, reminders)
 
 Money is stored as integer paise. A customer's balance is always computed from entries. Undo sets `deleted_at`, so history is kept.
 
+## Android app (APK)
+
+The same React app is wrapped as an Android app with Capacitor. Inside the app:
+
+- **UPI SMS are read automatically.** A small native plugin (`android/app/src/main/java/in/munim/khata/SmsPlugin.java`) passes incoming bank SMS to Munim. UPI credits are matched to the customer and Munim asks "Ramesh ka 120 aaya, udhaar clear karein?". Payments → "Inbox se UPI SMS dikhayein" scans recent messages. SMS go only to Munim's own server for matching.
+- **Voice input** uses Android's speech recognizer (WebView has no Web Speech API), or Wispr Flow when its key is set.
+- **Voice replies** use the phone's text-to-speech (usually Google's Hindi voice, free), or Sarvam if you choose it in Settings.
+
+Build it (needs Android Studio and its SDK):
+
+```bash
+npm run build:web
+MUNIM_SERVER_URL=https://<your-live-link> npx cap sync android   # or http://<laptop-LAN-IP>:3000 for testing
+cd android && ./gradlew assembleDebug                           # APK: android/app/build/outputs/apk/debug/app-debug.apk
+```
+
+The APK loads the Munim server at `MUNIM_SERVER_URL`, so the phone must be able to reach it. Wispr's microphone recording needs HTTPS (the live link); Android's speech recognizer works on plain HTTP too.
+
 ## Known limits
 
-- **UPI SMS is pasted or simulated.** The web app can't read phone SMS. An Android build that reads SMS automatically is planned after the core flow.
+- **UPI SMS:** in the browser, SMS are pasted or simulated, because websites can't read SMS. The Android app reads them automatically while Munim is open.
 - **Chrome is recommended** for browser speech. Firefox has no speech recognition, so it shows a text box instead.
 - On **Android Chrome**, the browser speech path skips the live level meter, because the mic can't be shared with speech recognition. The Wispr path keeps it.
 - **WhatsApp** may not make the `upi://` link in the message tappable on every phone. The customer page's QR code always works.

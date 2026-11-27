@@ -6,6 +6,7 @@ import { CustomerDetail } from "./screens/CustomerDetail";
 import { Payments } from "./screens/Payments";
 import { Settings } from "./screens/Settings";
 import { setServerTts } from "./voice";
+import { isNative, startUpiSmsWatcher } from "./native";
 
 export type Route =
   | { name: "home" }
@@ -42,6 +43,11 @@ export function App() {
     } catch (e) {
       setError((e as Error).message);
     }
+  }, []);
+
+  // Android app: a UPI credit SMS opens Payments and gets matched there.
+  useEffect(() => {
+    if (isNative()) startUpiSmsWatcher(() => go({ name: "payments" }));
   }, []);
 
   useEffect(() => {

@@ -1,4 +1,5 @@
 import { toDevanagariSpeech } from "./speechText";
+import { isNative, nativeSpeak, nativeStopSpeaking } from "./native";
 
 /* Browser speech helpers: Web Speech recognition, speech synthesis, mic level. */
 
@@ -163,8 +164,10 @@ export function setServerTts(available: boolean) {
 export function serverTtsAvailable(): boolean {
   return serverTts;
 }
+/** In the Android app the phone's own voice (free, usually Google's Hindi voice) is the default. */
 export function getVoiceEngine(): "sarvam" | "browser" {
-  try { return localStorage.getItem(ENGINE_KEY) === "browser" ? "browser" : "sarvam"; } catch { return "sarvam"; }
+  const fallback = isNative() ? "browser" : "sarvam";
+  try { return (localStorage.getItem(ENGINE_KEY) as "sarvam" | "browser" | null) ?? fallback; } catch { return fallback; }
 }
 export function setVoiceEngine(e: "sarvam" | "browser") {
   try { localStorage.setItem(ENGINE_KEY, e); } catch { /* ignore */ }
@@ -179,7 +182,13 @@ export function serverSpeechText(text: string, lang: Lang): string {
 }
 
 function speakBrowser(text: string, lang: Lang) {
-  if (!("speechSynthesis" in window) || !text) return;
+  if (!text) return;
+  if (isNative()) {
+    // Android TTS engines read Devanagari Hindi/Marathi well.
+    void nativeSpeak(lang === "en" ? text : toDevanagariSpeech(text), BCP47[lang], getRate() / 0.95);
+    return;
+  }
+  if (!("speechSynthesis" in window)) return;
   const v = pickVoice(lang);
   const u = new SpeechSynthesisUtterance(speechTextFor(text, lang, v));
   if (v) { u.voice = v; u.lang = v.lang; } else u.lang = BCP47[lang];
@@ -227,6 +236,7 @@ export function speak(text: string, lang: Lang) {
 
 export function stopSpeaking() {
   if (currentAudio) { currentAudio.pause(); currentAudio = null; }
+  nativeStopSpeaking();
   if ("speechSynthesis" in window) speechSynthesis.cancel();
 }
 
