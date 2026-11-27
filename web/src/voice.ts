@@ -80,6 +80,33 @@ export function startBrowserRecognition(
   return { stop: () => rec.stop(), abort: () => { ended = true; rec.abort(); } };
 }
 
+/**
+ * Listen for one sentence (hands-free mode). Resolves with the transcript when
+ * the speaker pauses, or "" after silence. Chrome ends the session by itself.
+ */
+export function listenOnceBrowser(lang: Lang, onPartial: (t: string) => void): { done: Promise<string>; abort(): void } | null {
+  const Ctor = getRecognitionCtor();
+  if (!Ctor) return null;
+  const rec = new Ctor();
+  rec.lang = BCP47[lang];
+  rec.continuous = false;
+  rec.interimResults = true;
+  rec.maxAlternatives = 1;
+  let text = "";
+  const done = new Promise<string>((resolve) => {
+    rec.onresult = (e) => {
+      let all = "";
+      for (let i = 0; i < e.results.length; i++) all += e.results[i][0].transcript;
+      text = all.replace(/\s+/g, " ").trim();
+      onPartial(text);
+    };
+    rec.onerror = () => { /* no-speech, aborted, network: just end */ };
+    rec.onend = () => resolve(text);
+  });
+  try { rec.start(); } catch { return null; }
+  return { done, abort: () => { try { rec.abort(); } catch { /* ignore */ } } };
+}
+
 /* ------------------------------ speaking ------------------------------ */
 
 let voicesCache: SpeechSynthesisVoice[] = [];
@@ -181,23 +208,29 @@ export function serverSpeechText(text: string, lang: Lang): string {
   return lang === "en" ? text : toDevanagariSpeech(text);
 }
 
-function speakBrowser(text: string, lang: Lang) {
-  if (!text) return;
+function speakBrowser(text: string, lang: Lang): Promise<void> {
+  if (!text) return Promise.resolve();
   if (isNative()) {
-    // Android TTS engines read Devanagari Hindi/Marathi well.
-    void nativeSpeak(lang === "en" ? text : toDevanagariSpeech(text), BCP47[lang], getRate() / 0.95);
-    return;
+    // Android TTS engines read Devanagari Hindi/Marathi well. Resolves when speech ends.
+    return nativeSpeak(lang === "en" ? text : toDevanagariSpeech(text), BCP47[lang], getRate() / 0.95).then(() => undefined);
   }
-  if (!("speechSynthesis" in window)) return;
+  if (!("speechSynthesis" in window)) return Promise.resolve();
   const v = pickVoice(lang);
   const u = new SpeechSynthesisUtterance(speechTextFor(text, lang, v));
   if (v) { u.voice = v; u.lang = v.lang; } else u.lang = BCP47[lang];
   u.rate = getRate();
   speechSynthesis.cancel();
-  // Chrome sometimes drops an utterance queued in the same tick as cancel().
-  setTimeout(() => speechSynthesis.speak(u), 60);
+  return new Promise((resolve) => {
+    u.onend = () => resolve();
+    u.onerror = () => resolve();
+    // Chrome sometimes drops an utterance queued in the same tick as cancel().
+    setTimeout(() => speechSynthesis.speak(u), 60);
+    // Safety net: never wait forever (some engines skip onend).
+    setTimeout(resolve, 4000 + text.length * 120);
+  });
 }
 
+/** Plays Sarvam audio; resolves true when playback finishes, false if it could not play. */
 async function speakServer(text: string, lang: Lang, seq: number): Promise<boolean> {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 9000);
@@ -214,8 +247,14 @@ async function speakServer(text: string, lang: Lang, seq: number): Promise<boole
     const url = URL.createObjectURL(blob);
     const audio = new Audio(url);
     currentAudio = audio;
-    audio.onended = () => URL.revokeObjectURL(url);
+    const ended = new Promise<void>((resolve) => {
+      audio.onended = () => { URL.revokeObjectURL(url); resolve(); };
+      audio.onpause = () => resolve();
+      audio.onerror = () => resolve();
+    });
+    clearTimeout(timer);
     await audio.play();
+    await ended;
     return true;
   } catch {
     return false;
@@ -224,14 +263,16 @@ async function speakServer(text: string, lang: Lang, seq: number): Promise<boole
   }
 }
 
-export function speak(text: string, lang: Lang) {
+/** Speak a reply. The promise resolves when speaking has finished (or failed). */
+export async function speak(text: string, lang: Lang): Promise<void> {
   if (!text) return;
   stopSpeaking();
   const seq = ++speakSeq;
-  if (!usingServerVoice()) return speakBrowser(text, lang);
-  speakServer(text, lang, seq).then((ok) => {
-    if (!ok && seq === speakSeq) speakBrowser(text, lang);
-  });
+  if (usingServerVoice()) {
+    const ok = await speakServer(text, lang, seq);
+    if (ok || seq !== speakSeq) return;
+  }
+  await speakBrowser(text, lang);
 }
 
 export function stopSpeaking() {

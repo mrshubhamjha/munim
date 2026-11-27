@@ -14,6 +14,8 @@ Built for the Scaler × Wispr Flow "India Runs on Voice" hackathon (Livelihoods 
 3. Say **"Ramesh ko reminder bhejo"**. WhatsApp opens with a message in the customer's language and a UPI pay link. The customer's page also shows a UPI QR code.
 4. Paste a bank's UPI SMS (or tap **Simulate UPI payment**). Munim matches it to the customer, clears the due and ignores a UTR it has already recorded.
 
+**Hands-free mode:** tap **🎧 Hands-free** once and just talk. Munim acts only on sentences that start with its name ("Munim, Ramesh ne 120 udhaar liya"), so normal shop chatter is ignored. After a question ("17 ya 70?") you can answer without the name. Saying just "Munim" gets "Haan ji, boliye", and "Munim, band karo" turns it off. The screen stays on while hands-free is active. It uses the browser's (or Android's) speech recognizer, because Wispr's REST API works on recorded clips, not a continuous stream.
+
 When Munim isn't sure, it asks instead of guessing: "17 ya 70?", "Rakesh ya Ramesh?", "Naresh naya customer hai?", "Pakka 5,000?". Every entry keeps the original transcript, so you can show exactly what was said if a customer disputes it.
 
 ## Quick start

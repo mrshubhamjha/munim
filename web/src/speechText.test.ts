@@ -8,6 +8,8 @@ describe("speech text for Hindi/Marathi voices", () => {
     ["Rakesh ya Ramesh?", "राकेश या रमेश?"],
     ["Naresh naya customer hai? Number boliye ya skip boliye.", "नरेश नया कस्टमर है? नंबर बोलिए या स्किप बोलिए."],
     ["Awaaz saaf nahi aayi, dobara boliye.", "आवाज़ साफ़ नहीं आई, दोबारा बोलिए."],
+    ["Hands-free chalu. Munim bolkar boliye.", "हैंड्स-फ्री चालू. मुनीम बोलकर बोलिए."],
+    ["Hands-free band.", "हैंड्स-फ्री बंद."],
     ["Sunita didi yanchi 1,200 rupaye baaki aahe.", "सुनीता दीदी यांची 1200 रुपये बाकी आहे."],
   ])("%s", (a, b) => expect(toDevanagariSpeech(a)).toBe(b));
 

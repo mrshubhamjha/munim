@@ -53,11 +53,27 @@ const sarvamMock = http.createServer((req, res) => {
   });
 });
 
+const children = new Set();
+const killAll = () => { for (const c of children) { try { c.kill(); } catch { /* gone */ } } };
+process.on("exit", killAll);
+process.on("uncaughtException", (e) => { console.error(e); killAll(); process.exit(1); });
+process.on("unhandledRejection", (e) => { console.error(e); killAll(); process.exit(1); });
+
+async function portFree(port) {
+  const net = await import("node:net");
+  return new Promise((resolve) => {
+    const srv = net.createServer().once("error", () => resolve(false)).once("listening", () => srv.close(() => resolve(true))).listen(port);
+  });
+}
+
 async function startServer(port, env) {
+  if (!(await portFree(port))) throw new Error(`port ${port} is busy (a leftover server?)`);
   const db = path.join(os.tmpdir(), `munim-ui-${port}-${Date.now()}.db`);
   // Empty values block the server's .env loader, so test runs never use real keys.
   const noKeys = { WISPR_API_KEY: "", SARVAM_API_KEY: "", LLM_API_KEY: "", SARVAM_SPEAKER: "" };
   const p = spawn(process.execPath, ["server/dist/index.js"], { env: { ...process.env, ...noKeys, PORT: String(port), DB_PATH: db, ...env }, stdio: "pipe" });
+  children.add(p);
+  p.on("exit", () => children.delete(p));
   await new Promise((resolve, reject) => {
     p.stdout.on("data", (d) => String(d).includes("listening") && resolve());
     p.on("exit", (c) => reject(new Error(`server exited ${c}`)));
@@ -203,6 +219,60 @@ const phone = { viewport: { width: 412, height: 915 }, deviceScaleFactor: 2, isM
   await shot(fpage, "15-no-speech-fallback");
   await ff.close();
 
+  await ctx.close();
+  server.kill();
+}
+
+/* ================= Run C: hands-free mode with a scripted fake recognizer ================= */
+{
+  const server = await startServer(3103, {});
+  const ctx = await browser.newContext({ ...phone });
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.addInitScript(() => {
+    // Each start() "hears" the next scripted sentence, like Chrome's recognizer would.
+    const script = [
+      "Ramesh ne 50 liya",                          // chatter without "Munim": ignored
+      "Munim, Ramesh ne 120 ka saaman liya, udhaar", // saved
+      "Munim",                                      // → "Haan ji, boliye"
+      "Total kitna udhaar hai?",                    // accepted without wake word after a bare "Munim"
+      "Munim band karo",                            // leaves hands-free mode
+    ];
+    window.__heard = [];
+    class FakeRec {
+      constructor() { this.onresult = null; this.onend = null; this.onerror = null; }
+      start() {
+        const t = script.shift();
+        setTimeout(() => {
+          if (t) { window.__heard.push(t); this.onresult?.({ resultIndex: 0, results: { length: 1, 0: { isFinal: true, length: 1, 0: { transcript: t, confidence: 0.9 } } } }); }
+          this.onend?.();
+        }, t ? 250 : 5000);
+      }
+      stop() { this.onend?.(); }
+      abort() { this.onend?.(); }
+    }
+    window.SpeechRecognition = FakeRec;
+    window.webkitSpeechRecognition = FakeRec;
+    // Quick fake voice so the loop doesn't wait on real speech.
+    window.__spoken = [];
+    window.speechSynthesis.speak = (u) => { window.__spoken.push(u.text); setTimeout(() => u.onend?.(), 50); };
+    window.speechSynthesis.cancel = () => {};
+  });
+  await page.goto("http://localhost:3103");
+  await page.getByText("Kul udhaar baaki").waitFor();
+  await page.getByRole("button", { name: /Hands-free OFF/ }).click();
+  await page.getByRole("button", { name: /Hands-free OFF/ }).waitFor({ timeout: 20000 });
+  await shot(page, "20-handsfree-done");
+  const spoken = await page.evaluate(() => window.__spoken);
+  const heard = await page.evaluate(() => window.__heard);
+  check("hands-free heard the whole script", heard.length === 5, JSON.stringify(heard));
+  check("chatter without 'Munim' was ignored (no ₹50 entry)", !(await page.getByText("+₹50").isVisible()));
+  check("'Munim, …' entry saved", spoken.some((t) => t.includes("120 रुपये उधार लिख दिए") || t.includes("120 rupaye udhaar likh diye")), spoken.join(" | "));
+  check("bare 'Munim' gets 'Haan ji, boliye'", spoken.some((t) => /Haan ji|हाँ जी/.test(t)));
+  check("follow-up without wake word answered (total)", spoken.some((t) => /Kul|कुल/.test(t)));
+  check("'Munim band karo' turned hands-free off", await page.getByRole("button", { name: /Hands-free OFF/ }).isVisible());
+  check("no page errors (hands-free)", errors.length === 0, errors.join(" | "));
   await ctx.close();
   server.kill();
 }

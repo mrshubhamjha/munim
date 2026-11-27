@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent, type FormEvent } from "react";
 import { api } from "../api";
-import { getRecognitionCtor, speak, startBrowserRecognition, startLevelMeter, stopSpeaking, type BrowserSession, type Lang, type LevelMeter } from "../voice";
+import { getRecognitionCtor, listenOnceBrowser, speak, startBrowserRecognition, startLevelMeter, stopSpeaking, type BrowserSession, type Lang, type LevelMeter } from "../voice";
+import { isStopPhrase, stripWakeWord } from "../handsfree";
 import { startWisprRecording, type WisprRecording } from "../wispr";
 import { nativeSpeechAvailable, startNativeSpeech, LISTEN_EVENT, type NativeListening } from "../native";
 import { BCP47 } from "../voice";
@@ -62,9 +63,9 @@ export function VoicePanel({ lang, engine, onChanged }: { lang: Lang; engine: En
   }, [undoLeft]);
 
   const handleStep = useCallback(
-    (s: Step) => {
+    (s: Step): Promise<void> => {
       setStep(s);
-      speak(s.reply, lang);
+      const spoken = speak(s.reply, lang);
       draft.current = s.type === "question" ? s.draft : null;
       if (s.type === "saved") setUndoLeft(UNDO_MS);
       else setUndoLeft(0);
@@ -74,22 +75,26 @@ export function VoicePanel({ lang, engine, onChanged }: { lang: Lang; engine: En
         window.open(s.wa_link, "_blank", "noopener");
       }
       if (s.type === "unknown") setTyped(s.transcript);
+      return spoken;
     },
     [lang, onChanged],
   );
 
   const send = useCallback(
-    async (body: { text?: string; choice?: string; engine?: string; latency_ms?: number | null; stt_confidence?: number | null }) => {
+    /** Resolves when the reply has been spoken. */
+    async (body: { text?: string; choice?: string; engine?: string; latency_ms?: number | null; stt_confidence?: number | null }): Promise<void> => {
       setBusy(true);
+      let spoken: Promise<void> = Promise.resolve();
       try {
         const s = await api.post<Step>("/api/command", { ...body, draft: draft.current });
-        handleStep(s);
+        spoken = handleStep(s);
         if (!used) { setUsed(true); try { localStorage.setItem("munim.used", "1"); } catch { /* ignore */ } }
       } catch (e) {
         setStep({ type: "info", reply: `Server error: ${(e as Error).message}` });
       } finally {
         setBusy(false);
       }
+      await spoken;
     },
     [handleStep, used],
   );
@@ -224,6 +229,7 @@ export function VoicePanel({ lang, engine, onChanged }: { lang: Lang; engine: En
 
   const onDown = (e: PointerEvent) => {
     e.preventDefault();
+    if (hfOn.current) { stopHandsFree(); return; }
     if (listening && toggleMode.current) { toggleMode.current = false; stop(); return; }
     pressAt.current = Date.now();
     toggleMode.current = false;
@@ -231,10 +237,85 @@ export function VoicePanel({ lang, engine, onChanged }: { lang: Lang; engine: En
   };
   const onUp = (e: PointerEvent) => {
     e.preventDefault();
+    if (hfOn.current) return;
     if (!listening && !starting.current && !wispr.current && !session.current && !nativeSession.current) return;
     if (Date.now() - pressAt.current < 350) { toggleMode.current = true; return; } // a tap: keep listening until the next tap
     if (!toggleMode.current) stop();
   };
+
+  /* ----------------- hands-free mode: just talk, starting with "Munim" ----------------- */
+  const [handsFree, setHandsFree] = useState(false);
+  const hfOn = useRef(false);
+  const hfAbort = useRef<() => void>(() => {});
+  const wakeLock = useRef<{ release(): Promise<void> } | null>(null);
+
+  const listenOnce = useCallback((): Promise<string> => {
+    if (nativeSR) {
+      return new Promise((resolve) => {
+        startNativeSpeech(BCP47[lang], (p) => setPartial(p), (t) => resolve(t)).then((sess) => {
+          if (!sess) resolve("");
+          else hfAbort.current = () => { sess.stop().then(resolve); };
+        });
+      });
+    }
+    const l = listenOnceBrowser(lang, (p) => setPartial(p));
+    if (!l) return Promise.resolve("");
+    hfAbort.current = l.abort;
+    return l.done;
+  }, [nativeSR, lang]);
+
+  const stopHandsFree = useCallback(() => {
+    hfOn.current = false;
+    setHandsFree(false);
+    setListening(false);
+    setPartial("");
+    hfAbort.current();
+    wakeLock.current?.release().catch(() => {});
+    wakeLock.current = null;
+  }, []);
+
+  const startHandsFree = useCallback(async () => {
+    if (hfOn.current) return;
+    hfOn.current = true;
+    setHandsFree(true);
+    setTyping(false);
+    setNotice(null);
+    try {
+      const wl = (navigator as unknown as { wakeLock?: { request(t: "screen"): Promise<{ release(): Promise<void> }> } }).wakeLock;
+      wakeLock.current = (await wl?.request("screen")) ?? null; // keep the screen on at the counter
+    } catch { /* not supported */ }
+    await speak(lang === "en" ? "Hands-free on. Say Munim, then your entry." : lang === "mr" ? "Hands-free chalu. Munim mhanun bola." : "Hands-free chalu. Munim bolkar boliye.", lang);
+    let armed = false; // after a bare "Munim", the next sentence needs no wake word
+    while (hfOn.current) {
+      setListening(true);
+      const text = (await listenOnce()).trim();
+      setListening(false);
+      if (!hfOn.current) break;
+      if (!text) continue;
+      const awaitingAnswer = draft.current != null;
+      let cmd = stripWakeWord(text);
+      if (cmd === null) {
+        if (!armed && !awaitingAnswer) { setPartial(""); continue; } // chatter: ignore
+        cmd = text;
+      }
+      armed = false;
+      if (isStopPhrase(cmd)) {
+        stopHandsFree();
+        void speak(lang === "en" ? "Hands-free off." : lang === "mr" ? "Hands-free band." : "Hands-free band.", lang);
+        break;
+      }
+      if (!cmd) {
+        armed = true;
+        await speak(lang === "en" ? "Yes, go ahead." : lang === "mr" ? "Ho, bola." : "Haan ji, boliye.", lang);
+        continue;
+      }
+      setHeard(cmd);
+      setPartial("");
+      await send({ text: cmd, engine: nativeSR ? "android-handsfree" : "browser-handsfree" });
+    }
+  }, [lang, listenOnce, send, stopHandsFree]);
+
+  useEffect(() => () => { hfOn.current = false; hfAbort.current(); }, []);
 
   // Hands-free (tile / shortcut / listen on open): listen until the speaker stops.
   useEffect(() => {
@@ -374,10 +455,21 @@ export function VoicePanel({ lang, engine, onChanged }: { lang: Lang; engine: En
               <span className="mic-icon" aria-hidden>{busy ? "…" : "🎙️"}</span>
             </button>
             <div className="mic-help">
-              <div className="mic-label">{listening ? (toggleMode.current ? "Sun raha hoon… rokne ke liye tap" : "Sun raha hoon… chhodiye") : busy ? "Samajh raha hoon…" : "Dabaa ke rakhiye aur boliye"}</div>
+              <div className="mic-label">
+                {handsFree
+                  ? (busy ? "Samajh raha hoon…" : listening ? "Hands-free: “Munim, …” boliye" : "Bol raha hoon…")
+                  : listening ? (toggleMode.current ? "Sun raha hoon… rokne ke liye tap" : "Sun raha hoon… chhodiye") : busy ? "Samajh raha hoon…" : "Dabaa ke rakhiye aur boliye"}
+              </div>
               <div className="meter" aria-hidden><div className="meter-fill" style={{ width: `${Math.round(level * 100)}%` }} /></div>
               {listening && lowVolume && <div className="low-vol">Phone paas laake boliye</div>}
-              <button type="button" className="link-btn" onClick={() => setTyping(true)}>⌨️ Type karein</button>
+              <div className="row">
+                {hasBrowserSpeech && (
+                  <button type="button" className={`hf-btn ${handsFree ? "on" : ""}`} aria-pressed={handsFree} onClick={() => (handsFree ? stopHandsFree() : startHandsFree())}>
+                    🎧 Hands-free {handsFree ? "ON" : "OFF"}
+                  </button>
+                )}
+                {!handsFree && <button type="button" className="link-btn" onClick={() => setTyping(true)}>⌨️ Type karein</button>}
+              </div>
             </div>
           </div>
         )}

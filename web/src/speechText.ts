@@ -30,6 +30,8 @@ const WORDS: Record<string, string> = {
   // English loanwords used in both
   customer: "कस्टमर", reminder: "रिमाइंडर", entry: "एंट्री", number: "नंबर", skip: "स्किप", save: "सेव",
   payment: "पेमेंट", clear: "क्लियर", advance: "एडवांस", total: "टोटल", sms: "एसएमएस", amount: "अमाउंट", upi: "यूपीआई",
+  // hands-free prompts
+  hands: "हैंड्स", free: "फ्री", chalu: "चालू", band: "बंद", munim: "मुनीम", bolkar: "बोलकर", mhanun: "म्हणून",
   // common name parts and titles
   didi: "दीदी", bhai: "भाई", ji: "जी", ramesh: "रमेश", rakesh: "राकेश", sunita: "सुनीता", pinky: "पिंकी",
   imran: "इमरान", naresh: "नरेश", suresh: "सुरेश", mahesh: "महेश", kumar: "कुमार", sharma: "शर्मा",
