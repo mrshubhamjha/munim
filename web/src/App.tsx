@@ -48,7 +48,15 @@ export function App() {
     refresh();
     const onHash = () => { setRoute(parseHash()); window.scrollTo(0, 0); };
     window.addEventListener("hashchange", onHash);
-    return () => window.removeEventListener("hashchange", onHash);
+    // Re-check keys (e.g. a Sarvam key added and the server restarted) when the tab is shown again.
+    const onVisible = () => { if (document.visibilityState === "visible") refresh(); };
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", onVisible);
+    return () => {
+      window.removeEventListener("hashchange", onHash);
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", onVisible);
+    };
   }, [refresh]);
 
   if (!state) {
