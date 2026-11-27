@@ -3,6 +3,7 @@ import path from "node:path";
 import fs from "node:fs";
 import { resetDemo, type DB } from "./db";
 import { Store } from "./store";
+import { parseCommand } from "./parser";
 
 export interface AppConfig {
   wisprKey: string;
@@ -58,6 +59,13 @@ export function createApp(db: DB, config: AppConfig = readConfig()) {
     const c = store.customer(Number(req.params.id));
     if (!c) return res.status(404).json({ error: "not found" });
     res.json({ customer: c, entries: store.entriesFor(c.id) });
+  });
+
+  // Rule parser only (debug / text box).
+  app.post("/api/parse", (req, res) => {
+    const text = String(req.body?.text ?? "");
+    const names = store.customers().flatMap((c) => [c.name, ...c.aliases]);
+    res.json(parseCommand(text, names));
   });
 
   // Activity since a UTC timestamp (the client sends its local midnight).

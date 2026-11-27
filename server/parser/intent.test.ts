@@ -1,0 +1,86 @@
+import { describe, it, expect } from "vitest";
+import { parseCommand } from "./intent";
+import { transliterate } from "./translit";
+
+const names = ["Ramesh", "Rakesh", "Sunita didi", "Pinky", "Imran bhai", "R KUMAR"];
+const p = (s: string) => parseCommand(s, names);
+
+const sentences: Array<[string, Partial<ReturnType<typeof parseCommand>>]> = [
+  ["Ramesh ne 120 ka saaman liya, udhaar", { intent: "add_credit", customer_name: "Ramesh", amount: 120 }],
+  ["Ramesh ne 120 udhaar liya", { intent: "add_credit", customer_name: "Ramesh", amount: 120 }],
+  ["Ramesh ne 100 de diye", { intent: "record_payment", customer_name: "Ramesh", amount: 100 }],
+  ["Ramesh ne dedh sau de diye", { intent: "record_payment", customer_name: "Ramesh", amount: 150 }],
+  ["Ramesh ka kitna baaki hai?", { intent: "ask_balance", customer_name: "Ramesh" }],
+  ["Total kitna udhaar hai?", { intent: "ask_total", customer_name: null }],
+  ["Ramesh ko reminder bhejo", { intent: "send_reminder", customer_name: "Ramesh" }],
+  ["Nahi, 120 nahi, 210", { intent: "correction", amount: 210 }],
+  ["Galat hai", { intent: "undo" }],
+  ["Cancel", { intent: "undo" }],
+  ["Ramesh ne 120... nahi, 210 udhaar", { intent: "add_credit", customer_name: "Ramesh", amount: 210 }],
+  ["Rakes ne 50 liya", { intent: "add_credit", customer_name: "Rakes", amount: 50 }],
+  ["Naresh ne 80 liya", { intent: "add_credit", customer_name: "Naresh", amount: 80 }],
+  ["Ramesh ne ek sau bees ka saaman liya", { intent: "add_credit", customer_name: "Ramesh", amount: 120 }],
+  ["रमेश ने १२० का सामान लिया", { intent: "add_credit", customer_name: "Ramesh", amount: 120 }],
+  ["रमेश का कितना बाकी है", { intent: "ask_balance", customer_name: "Ramesh" }],
+  ["Sunita didi ne 500 jama kiye", { intent: "record_payment", customer_name: "Sunita Didi", amount: 500 }],
+  ["Pinky ne paanch sau udhaar liya", { intent: "add_credit", customer_name: "Pinky", amount: 500 }],
+  ["Ramesh ne teen hajar ghetla", { intent: "add_credit", customer_name: "Ramesh", amount: 3000 }],
+  ["Sunita ne don shambhar dile", { intent: "record_payment", customer_name: "Sunita", amount: 200 }],
+  ["Ramesh ki kiti baaki aahe", { intent: "ask_balance", customer_name: "Ramesh" }],
+  ["ekun kiti udhaar aahe", { intent: "ask_total" }],
+  ["Sunitala reminder pathva", { intent: "send_reminder", customer_name: "Sunita" }],
+  ["Ramesh paid 200", { intent: "record_payment", customer_name: "Ramesh", amount: 200 }],
+  ["Ramesh took 150 on credit", { intent: "add_credit", customer_name: "Ramesh", amount: 150 }],
+  ["how much does Ramesh owe, what is the balance", { intent: "ask_balance", customer_name: "Ramesh" }],
+  ["send reminder to Rakesh", { intent: "send_reminder", customer_name: "Rakesh" }],
+  ["chashme wala Ramesh ne 40 liya", { intent: "add_credit", customer_name: "Ramesh", customer_tag: "chashme wala", amount: 40 }],
+  ["Imran bhai ne dhai sau ka saaman liya", { intent: "add_credit", customer_name: "Imran Bhai", amount: 250 }],
+  ["Ramesh ne sattar rupaye liye", { intent: "add_credit", customer_name: "Ramesh", amount: 70, amount_alternatives: [70, 17] }],
+  ["haan", { intent: "confirm_yes" }],
+  ["haan ji theek hai", { intent: "confirm_yes" }],
+  ["nahi", { intent: "confirm_no" }],
+  ["barobar", { intent: "confirm_yes" }],
+  ["nako", { intent: "confirm_no" }],
+  ["yaad dilao Pinky ko", { intent: "send_reminder", customer_name: "Pinky" }],
+  ["Ramesh ka 120 likh do", { intent: "add_credit", customer_name: "Ramesh", amount: 120 }],
+  ["Ramesh se 300 mile", { intent: "record_payment", customer_name: "Ramesh", amount: 300 }],
+  ["pichli entry hata do", { intent: "undo" }],
+  ["aaj mausam accha hai", { intent: "unknown" }],
+];
+
+describe("parseCommand: whole sentences", () => {
+  it.each(sentences)("%s", (input, expected) => {
+    expect(p(input)).toMatchObject(expected);
+  });
+
+  it("has at least 20 sentence cases", () => expect(sentences.length).toBeGreaterThanOrEqual(20));
+
+  it("is confident on a clear entry", () => {
+    expect(p("Ramesh ne 120 ka saaman liya, udhaar").confidence).toBeGreaterThanOrEqual(0.8);
+  });
+  it("is unsure when two amounts appear with no correction", () => {
+    expect(p("Ramesh ne 2 kilo cheeni 120 liya").confidence).toBeLessThan(0.8);
+  });
+  it("is unsure on a confusable number", () => {
+    expect(p("Ramesh ne sattar rupaye liye").confidence).toBeLessThan(0.8);
+  });
+  it("keeps the note", () => {
+    expect(p("Ramesh ne 120 ka saaman liya, udhaar").note).toBe("saaman");
+  });
+  it("empty text is unknown", () => expect(p("").intent).toBe("unknown"));
+});
+
+describe("transliterate", () => {
+  it.each([
+    ["रमेश", "ramesh"],
+    ["राकेश", "raakesh"],
+    ["उधार", "udhaar"],
+    ["उनतीस", "untees"],
+    ["इमरान", "imraan"],
+    ["कमल", "kamal"],
+    ["सत्रह", "satrah"],
+    ["बहत्तर", "bahattar"],
+    ["हज़ार", "hazaar"],
+    ["१२०", "120"],
+  ])("%s → %s", (a, b) => expect(transliterate(a)).toBe(b));
+});
