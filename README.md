@@ -82,6 +82,14 @@ npm test          # 197 tests: parseAmount, sentences, names, flow, payments, Wi
 npm run typecheck
 ```
 
+UI check with Playwright: it clicks through every screen at phone size, saves screenshots, and tests hold-to-talk with a fake mic against a mock Wispr API.
+
+```bash
+npx playwright install chromium
+npm run build
+npm run ui-check -- ./ui-shots path/to/speech.wav   # the WAV is optional (skip it for no mic test)
+```
+
 For local development without Docker (Node 20+):
 
 ```bash

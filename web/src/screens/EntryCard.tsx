@@ -11,7 +11,6 @@ export function EntryCard({ e, showName = true, showDate = false }: { e: Entry; 
         <span className={`pill ${e.type}`}>{isCredit ? "udhaar" : "jama"}</span>{" "}
         {showDate ? `${dateOf(e.created_at)}, ` : ""}{timeOf(e.created_at)}
         {e.note ? ` · ${e.note}` : ""}
-        {e.source === "upi_sms" ? " · UPI" : ""}
         {e.deleted_at ? " · hataya gaya" : ""}
       </div>
       <div />

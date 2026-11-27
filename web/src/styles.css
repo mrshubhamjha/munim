@@ -16,6 +16,8 @@
   --focus: #2563eb;
   --shadow: 0 1px 2px rgba(0, 0, 0, 0.06), 0 4px 14px rgba(0, 0, 0, 0.06);
   --radius: 16px;
+  --hero-bg: #0f5132;
+  --hero-ink: #ffffff;
   color-scheme: light;
 }
 
@@ -37,6 +39,8 @@
     --warn-bg: #3a2c08;
     --focus: #7fb0ff;
     --shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
+    --hero-bg: #12402b;
+    --hero-ink: #ffffff;
     color-scheme: dark;
   }
 }
@@ -82,7 +86,7 @@ button { cursor: pointer; }
 .home .content { padding-bottom: 300px; }
 
 .total-card {
-  background: var(--brand); color: var(--brand-ink); border-radius: var(--radius);
+  background: var(--hero-bg); color: var(--hero-ink); border-radius: var(--radius);
   padding: 16px 18px; box-shadow: var(--shadow);
 }
 .total-card .label { font-size: 15px; opacity: 0.9; }
@@ -208,7 +212,7 @@ textarea.input { min-height: 110px; resize: vertical; font-size: 16px; }
 .transcript { min-height: 24px; font-size: 17px; text-align: center; font-style: italic; overflow-wrap: anywhere; }
 .examples { text-align: center; display: flex; flex-direction: column; gap: 2px; }
 .example { font-size: 15px; color: var(--muted); }
-.mic-row { display: flex; align-items: center; gap: 14px; }
+.mic-row { display: flex; align-items: center; gap: 18px; padding-left: 8px; }
 .mic {
   --level: 0;
   position: relative; flex: 0 0 auto; width: 92px; height: 92px; border-radius: 50%;
@@ -220,7 +224,7 @@ textarea.input { min-height: 110px; resize: vertical; font-size: 16px; }
 .mic.busy { opacity: 0.7; }
 .mic-ring {
   position: absolute; inset: -8px; border-radius: 50%; border: 4px solid var(--credit);
-  opacity: 0; transform: scale(calc(1 + var(--level) * 0.35)); transition: transform 60ms linear;
+  opacity: 0; transform: scale(calc(1 + var(--level) * 0.12)); transition: transform 60ms linear;
 }
 .mic.on .mic-ring { opacity: 0.6; }
 .mic-icon { position: relative; }

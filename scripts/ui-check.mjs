@@ -1,0 +1,247 @@
+// UI check with Playwright: clicks through every screen at phone size and
+// saves screenshots. Run after `npm run build`:
+//   node scripts/ui-check.mjs <out-dir> [fake-mic.wav]
+// Starts its own server with a throwaway database. With a WAV file, it also
+// tests hold-to-talk through the Wispr path against a local mock Wispr API.
+import { chromium } from "playwright";
+import { spawn } from "node:child_process";
+import http from "node:http";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+const OUT = path.resolve(process.argv[2] || "ui-check-out");
+const MIC_WAV = process.argv[3] ? path.resolve(process.argv[3]) : null;
+fs.mkdirSync(OUT, { recursive: true });
+const results = [];
+const check = (name, ok, detail = "") => { results.push({ name, ok, detail }); console.log(`${ok ? "PASS" : "FAIL"}  ${name}${detail ? `  (${detail})` : ""}`); };
+
+/* ---------- mock Wispr API: checks the WAV and returns a fixed transcript ---------- */
+let wisprSeen = null;
+const mock = http.createServer((req, res) => {
+  let body = "";
+  req.on("data", (c) => (body += c));
+  req.on("end", () => {
+    const j = JSON.parse(body || "{}");
+    const wav = Buffer.from(j.audio || "", "base64");
+    wisprSeen = {
+      auth: req.headers.authorization,
+      riff: wav.subarray(0, 4).toString(),
+      wave: wav.subarray(8, 12).toString(),
+      channels: wav.readUInt16LE(22),
+      rate: wav.readUInt32LE(24),
+      bits: wav.readUInt16LE(34),
+      seconds: (wav.length - 44) / 32000,
+      language: j.language,
+      dictionary: j.context?.dictionary_context,
+    };
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({ id: "mock", text: "Ramesh ne 120 ka saaman liya, udhaar", detected_language: "hi", total_time: 300 }));
+  });
+});
+
+async function startServer(port, env) {
+  const db = path.join(os.tmpdir(), `munim-ui-${port}-${Date.now()}.db`);
+  const p = spawn(process.execPath, ["server/dist/index.js"], { env: { ...process.env, PORT: String(port), DB_PATH: db, ...env }, stdio: "pipe" });
+  await new Promise((resolve, reject) => {
+    p.stdout.on("data", (d) => String(d).includes("listening") && resolve());
+    p.on("exit", (c) => reject(new Error(`server exited ${c}`)));
+  });
+  return p;
+}
+
+const shot = (page, name, full = false) => page.screenshot({ path: path.join(OUT, `${name}.png`), fullPage: full });
+
+async function typeCommand(page, text) {
+  if (!(await page.locator(".type-form input").isVisible().catch(() => false))) {
+    await page.getByRole("button", { name: /Type karein/ }).click();
+  }
+  await page.locator(".type-form input").fill(text);
+  await page.locator(".type-form button[type=submit]").click();
+  await page.locator(".step-card .step-reply").waitFor();
+  await page.waitForTimeout(250);
+  return (await page.locator(".step-card .step-reply").innerText()).trim();
+}
+
+const browser = await chromium.launch();
+// The fake mic plays the WAV once from browser launch, so the mic run gets its own fresh browser.
+const micBrowser = () =>
+  chromium.launch({ args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", `--use-file-for-fake-audio-capture=${MIC_WAV}`, "--autoplay-policy=no-user-gesture-required"] });
+const phone = { viewport: { width: 412, height: 915 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: "hi-IN" };
+
+/* ================= Run A: no keys (browser speech + typed fallback) ================= */
+{
+  const server = await startServer(3101, { WISPR_API_KEY: "", LLM_API_KEY: "" });
+  const ctx = await browser.newContext({ ...phone, permissions: ["microphone"] });
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
+  const base = "http://localhost:3101";
+
+  await page.goto(base);
+  await page.getByText("Kul udhaar baaki").waitFor();
+  await shot(page, "01-home");
+  check("home shows total ₹1,770", (await page.locator(".total-card .amount").innerText()).includes("1,770"));
+  check("badge says Browser (Wispr key not set)", (await page.locator(".badge").innerText()).includes("Browser (Wispr key not set)"));
+  check("example phrases shown on first use", await page.getByText("Ramesh ko reminder bhejo").isVisible());
+
+  let r = await typeCommand(page, "Ramesh ne 120 ka saaman liya, udhaar");
+  await shot(page, "02-credit-saved");
+  check("credit saved reply", r === "Ramesh ke 120 rupaye udhaar likh diye. Ab kul 460 baaki.", r);
+  check("undo button visible", await page.getByRole("button", { name: /Undo/ }).isVisible());
+  check("total updated to ₹1,890", (await page.locator(".total-card .amount").innerText()).includes("1,890"));
+  check("today's card shows transcript", await page.getByText("heard: “Ramesh ne 120 ka saaman liya, udhaar”").isVisible());
+
+  await page.getByRole("button", { name: /Undo/ }).click();
+  await page.getByText("Pichli entry hata di.").waitFor();
+  check("undo removes entry", (await page.locator(".total-card .amount").innerText()).includes("1,770"));
+
+  r = await typeCommand(page, "Rakes ne 50 liya");
+  await shot(page, "03-ramesh-ya-rakesh");
+  check("asks Rakesh ya Ramesh", /Rakesh ya Ramesh\?|Ramesh ya Rakesh\?/.test(r), r);
+  await page.locator(".option-btn", { hasText: "Rakesh" }).first().click();
+  await page.getByText("Rakesh ke 50 rupaye udhaar likh diye").waitFor();
+  check("tap Rakesh saves", true);
+
+  r = await typeCommand(page, "Ramesh ne sattar rupaye liye");
+  await shot(page, "04-17-ya-70");
+  check("asks 17 ya 70", r === "17 ya 70?", r);
+  await page.locator(".option-btn", { hasText: "₹70" }).click();
+  await page.getByText("Ramesh ke 70 rupaye udhaar likh diye").waitFor();
+  check("tap 70 saves", true);
+
+  r = await typeCommand(page, "Naresh ne 80 liya");
+  await shot(page, "05-new-customer");
+  check("asks new customer", r.startsWith("Naresh naya customer hai?"), r);
+  await page.locator(".btn.ghost", { hasText: "Cancel" }).click();
+
+  r = await typeCommand(page, "Ramesh ne 5000 udhaar liya");
+  check("asks Pakka 5,000", r === "Pakka 5,000?", r);
+  await page.locator(".btn.ghost", { hasText: "Cancel" }).click();
+
+  r = await typeCommand(page, "aaj mausam accha hai");
+  await shot(page, "06-unknown-editable");
+  check("unknown shows editable transcript", await page.locator(".fix-form input").isVisible(), r);
+
+  r = await typeCommand(page, "Total kitna udhaar hai?");
+  check("total answered", r.startsWith("Kul 1,890 rupaye udhaar baaki hai"), r);
+  r = await typeCommand(page, "Pinky ko reminder bhejo");
+  check("Pinky no-number message", r.startsWith("Pinky ka number nahi hai"), r);
+  await page.locator(".btn.ghost", { hasText: "Cancel" }).click();
+
+  const popup = ctx.waitForEvent("page", { timeout: 4000 }).catch(() => null);
+  r = await typeCommand(page, "Ramesh ko reminder bhejo");
+  const pop = await popup;
+  check("reminder reply", r === "Ramesh ko reminder bhej rahe hain.", r);
+  await shot(page, "07-reminder");
+  const waHref = await page.locator("a.wa-btn").getAttribute("href");
+  check("WhatsApp button has wa.me link with amount + UPI", !!waHref && waHref.startsWith("https://wa.me/919800000001?text=") && decodeURIComponent(waHref).includes("₹410") && decodeURIComponent(waHref).includes("upi://pay"), pop ? `popup opened: ${pop.url().slice(0, 40)}` : "popup blocked; button shown");
+  if (pop) await pop.close();
+
+  await page.goto(`${base}/#/customers`);
+  await page.locator(".cust-row").first().waitFor();
+  await shot(page, "08-customers");
+  check("customers sorted by balance", (await page.locator(".cust-row .name").first().innerText()) === "Sunita didi");
+  await page.locator(".cust-row", { hasText: "Ramesh" }).click();
+  await page.locator(".qr img").waitFor();
+  await shot(page, "09-customer-detail", true);
+  check("customer detail has QR", await page.locator(".qr img").isVisible());
+
+  await page.goto(`${base}/#/payments`);
+  await page.getByRole("button", { name: "Simulate UPI payment" }).click();
+  await shot(page, "10-payment-samples");
+  await page.locator(".sample", { hasText: "R KUMAR" }).click();
+  await page.locator(".step-card .step-reply").waitFor();
+  await shot(page, "11-payment-match");
+  check("SMS matches Ramesh", (await page.locator(".step-card .step-reply").innerText()) === "Ramesh ka 120 aaya, udhaar clear karein?");
+  await page.locator(".option-btn", { hasText: "Haan" }).click();
+  await page.getByText("Ramesh ke 120 jama. 290 baaki.").waitFor();
+  await shot(page, "12-payment-saved", true);
+  check("payment saved, remaining shown", true);
+  await page.getByRole("button", { name: "Simulate UPI payment" }).click();
+  await page.locator(".sample", { hasText: "R KUMAR" }).click();
+  await page.getByText("Yeh payment pehle se darj hai.").waitFor();
+  check("same UTR ignored", true);
+
+  await page.goto(`${base}/#/settings`);
+  await page.getByText("Speech engine").waitFor();
+  await shot(page, "13-settings");
+  check("settings shows key-not-set notice", await page.getByText("Wispr key not set").isVisible());
+
+  check("no console/page errors", errors.length === 0, errors.slice(0, 3).join(" | "));
+
+  const dark = await browser.newContext({ ...phone, colorScheme: "dark" });
+  const dpage = await dark.newPage();
+  await dpage.goto(base);
+  await dpage.getByText("Kul udhaar baaki").waitFor();
+  await shot(dpage, "14-home-dark");
+  await dark.close();
+
+  const ff = await browser.newContext({ ...phone });
+  const fpage = await ff.newPage();
+  await fpage.addInitScript(() => { delete window.SpeechRecognition; delete window.webkitSpeechRecognition; window.MediaRecorder = undefined; });
+  await fpage.goto(base);
+  await fpage.getByText("Kul udhaar baaki").waitFor();
+  check("no speech support shows a text box", await fpage.getByText("speech recognition nahi hai").isVisible());
+  await shot(fpage, "15-no-speech-fallback");
+  await ff.close();
+
+  await ctx.close();
+  server.kill();
+}
+
+/* ================= Run B: Wispr path with a fake mic and a mock Wispr API ================= */
+if (MIC_WAV) {
+  await new Promise((r) => mock.listen(3199, r));
+  const server = await startServer(3102, { WISPR_API_KEY: "test-key", WISPR_API_URL: "http://localhost:3199/api" });
+  const mb = await micBrowser();
+  const ctx = await mb.newContext({ ...phone, permissions: ["microphone"] });
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.goto("http://localhost:3102");
+  await page.getByText("Kul udhaar baaki").waitFor();
+  check("badge says Wispr Flow with a key", (await page.locator(".badge").innerText()).includes("Speech: Wispr Flow"));
+  await shot(page, "16-home-wispr");
+
+  const mic = page.locator("button.mic");
+  const box = await mic.boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.waitForTimeout(600);
+  await shot(page, "17-mic-held");
+  const level = await page.locator(".meter-fill").evaluate((el) => parseFloat(el.style.width));
+  check("live level meter moves while held", level > 0, `${level}%`);
+  await page.waitForTimeout(1200);
+  await page.mouse.up();
+  await page.locator(".step-card .step-reply").waitFor({ timeout: 15000 });
+  await shot(page, "18-wispr-saved");
+  const r = (await page.locator(".step-card .step-reply").innerText()).trim();
+  check("hold-to-talk → Wispr → saved", r === "Ramesh ke 120 rupaye udhaar likh diye. Ab kul 460 baaki.", r);
+  check("Wispr got 16 kHz mono 16-bit WAV", !!wisprSeen && wisprSeen.riff === "RIFF" && wisprSeen.wave === "WAVE" && wisprSeen.rate === 16000 && wisprSeen.channels === 1 && wisprSeen.bits === 16, JSON.stringify({ ...wisprSeen, dictionary: undefined }));
+  check("Wispr got Bearer key, language and names", wisprSeen?.auth === "Bearer test-key" && JSON.stringify(wisprSeen.language) === '["hi","en"]' && wisprSeen.dictionary?.includes("Ramesh"));
+  check("audio length about the hold time", wisprSeen && wisprSeen.seconds > 1.5 && wisprSeen.seconds < 4, `${wisprSeen?.seconds.toFixed(2)} s`);
+  check("today's card says heard via Wispr", await page.getByText("heard: “Ramesh ne 120 ka saaman liya, udhaar”").isVisible());
+  check("no page errors (Wispr run)", errors.length === 0, errors.join(" | "));
+
+  // Wispr down → fallback notice
+  mock.close();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.waitForTimeout(1200);
+  await page.mouse.up();
+  await page.locator(".notice").waitFor({ timeout: 15000 });
+  const notice = await page.locator(".notice").innerText();
+  await shot(page, "19-wispr-down-fallback");
+  check("Wispr failure switches to browser speech with notice", /Browser speech se dobara boliye/.test(notice), notice);
+
+  await ctx.close();
+  await mb.close();
+  server.kill();
+}
+
+await browser.close();
+const failed = results.filter((r) => !r.ok);
+console.log(`\n${results.length - failed.length}/${results.length} checks passed. Screenshots: ${OUT}`);
+process.exit(failed.length ? 1 : 0);
