@@ -30,6 +30,8 @@ const KW = {
   askStrong: ["kitna", "kitne", "kitni", "kiti", "balance", "much", "hisaab", "hisab", "outstanding"],
   total: ["total", "kul", "ekun", "sab", "saara", "sara", "overall", "poora", "pura", "sabka", "sagla", "sagle"],
   reminder: ["reminder", "remind", "yaad", "pathva", "pathav", "aathvan", "athvan", "message", "whatsapp", "msg", "bhejo", "bhej", "bhejna", "dilao"],
+  messageWords: ["message", "msg", "sms", "whatsapp", "text"],
+  sendVerbs: ["bhejo", "bhej", "bhejiye", "bhejie", "bhejna", "bhejdo", "bhejdijiye", "pathva", "pathav", "pathvaa", "send", "karo"],
   reminderStrong: ["reminder", "remind", "yaad", "aathvan", "athvan", "pathva", "whatsapp"],
   undo: ["galat", "cancel", "hata", "hatao", "hatado", "chuk", "chukla", "rad", "wrong", "undo", "mitao", "delete", "remove"],
   yes: ["haan", "ha", "haa", "han", "ho", "hoy", "theek", "thik", "barobar", "yes", "ok", "okay", "sahi", "chalega", "bilkul", "pakka", "haanji", "ji"],
@@ -175,7 +177,9 @@ export function parseCommand(text: string, knownNames: string[] = []): Intent {
   const ask = has(keys, KW.ask).length;
   const askStrong = has(keys, KW.askStrong).length;
   const total = has(keys, KW.total).length + hasPhrase(joined, PHRASES.total).length;
-  const reminder = has(keys, KW.reminderStrong).length + hasPhrase(joined, PHRASES.reminder).length;
+  // "WhatsApp/message/SMS" + a send verb ("Ramesh ko message bhej do") is a reminder too.
+  const messageAndSend = has(keys, KW.messageWords).length > 0 && has(keys, KW.sendVerbs).length > 0 && amt.amount === null ? 1 : 0;
+  const reminder = has(keys, KW.reminderStrong).length + hasPhrase(joined, PHRASES.reminder).length + messageAndSend;
   const undo = has(keys, KW.undo).length + hasPhrase(joined, PHRASES.undo).length;
   const yes = has(keys, KW.yes).length;
   const no = has(keys, KW.no).length;
