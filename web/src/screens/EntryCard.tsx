@@ -14,7 +14,7 @@ export function EntryCard({ e, showName = true, showDate = false }: { e: Entry; 
         {e.deleted_at ? " · hataya gaya" : ""}
       </div>
       <div />
-      {e.transcript && <div className="heard">heard: “{e.transcript}”</div>}
+      {e.transcript && <div className="heard">heard{e.engine === "wispr" || e.engine === "wispr-app" ? " via Wispr Flow" : ""}: “{e.transcript}”</div>}
     </div>
   );
 }

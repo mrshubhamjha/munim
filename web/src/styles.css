@@ -288,3 +288,4 @@ textarea.input { min-height: 110px; resize: vertical; font-size: 16px; }
 .notice.ok { background: var(--payment-bg); color: var(--payment); }
 .notice.warn { background: var(--warn-bg); color: var(--warn); }
 a.btn { color: inherit; text-decoration: none; display: inline-flex; align-items: center; justify-content: center; }
+.flow-hint { margin-top: 6px; }

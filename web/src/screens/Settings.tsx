@@ -3,6 +3,7 @@ import { api, type AppState } from "../api";
 import { go } from "../App";
 import { getAutoListen, isNative, setAutoListen } from "../native";
 import { DEFAULT_CLOSING, getClosingTime, setClosingTime } from "../closing";
+import { getFlowAutoSend, setFlowAutoSend } from "../flowapp";
 import { localMidnightIso } from "../format";
 import { getRate, getVoicePref, onVoicesChanged, pickVoice, rankVoices, serverSpeechText, serverTtsAvailable, setRate, setVoiceEngine, setVoicePref, speak, speechTextFor, usingServerVoice, type Lang } from "../voice";
 
@@ -28,6 +29,21 @@ function HandsFree() {
         • Pixel: Settings → System → Gestures → Quick Tap → Open app → Munim.<br />
         “Kholte hi suno” on ho to in gestures se Munim khulte hi sunna shuru karega.
       </div>
+    </div>
+  );
+}
+
+function FlowApp() {
+  const [on, setOn] = useState(getFlowAutoSend());
+  const set = (v: boolean) => { setFlowAutoSend(v); setOn(v); };
+  return (
+    <div className="field">
+      <label>Wispr Flow app se bolna</label>
+      <div className="seg" role="group">
+        <button aria-pressed={on} onClick={() => set(true)}>Apne aap bhejo</button>
+        <button aria-pressed={!on} onClick={() => set(false)}>Main bhejunga</button>
+      </div>
+      <div className="small muted">Mac/Windows par Wispr Flow chalu ho to “⌨️ Type karein” box mein click karke fn dabaa kar boliye. Flow pura vaakya likhega aur Munim use khud bhej dega (entry par “via Wispr Flow” likha aayega). API key ki zaroorat nahi.</div>
     </div>
   );
 }
@@ -145,6 +161,7 @@ export function Settings({ state, refresh }: { state: AppState; refresh: () => P
           </div>
           {!state.keys.wispr && <div className="notice">Wispr key not set: browser speech chalega.</div>}
         </div>
+        <FlowApp />
         <div className="field">
           <label>Smart parsing (LLM)</label>
           <div className="muted small">{state.keys.llm ? "LLM key set: mushkil vaakya LLM se samjhe jayenge." : "LLM key not set: sirf rule-based parser."}</div>

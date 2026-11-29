@@ -8,6 +8,7 @@ import { BCP47 } from "../voice";
 import { localMidnightIso, rupees } from "../format";
 import { go } from "../App";
 import { SummaryStats, type DaySummary } from "./SummaryCard";
+import { FLOW_ENGINE, FLOW_SEND_DELAY_MS, getFlowAutoSend, isBulkInsert } from "../flowapp";
 
 /* Server step types (see server/flow.ts) */
 interface Option { label: string; value: string; sub?: string }
@@ -371,13 +372,30 @@ export function VoicePanel({ lang, engine, onChanged }: { lang: Lang; engine: En
     const s = await api.post<Step>(`/api/entries/${step.entry.id}/undo`);
     handleStep(s);
   };
-  const submitTyped = (e: FormEvent) => {
-    e.preventDefault();
-    const t = typed.trim();
+  // Wispr Flow's app dictates into the text box: a whole sentence at once is sent by itself.
+  const flowTimer = useRef<number | null>(null);
+  const fromFlow = useRef(false);
+  const sendText = (raw: string) => {
+    if (flowTimer.current) { clearTimeout(flowTimer.current); flowTimer.current = null; }
+    const t = raw.trim();
     if (!t) return;
+    const engine = fromFlow.current ? FLOW_ENGINE : "typed";
+    fromFlow.current = false;
     setHeard(t);
     setTyped("");
-    send({ text: t, engine: "typed" });
+    send({ text: t, engine });
+  };
+  const onTyped = (v: string) => {
+    const bulk = isBulkInsert(typed, v);
+    setTyped(v);
+    if (flowTimer.current) { clearTimeout(flowTimer.current); flowTimer.current = null; }
+    fromFlow.current = bulk || (fromFlow.current && v.length >= typed.length - 1 && v.length > 0);
+    if (bulk && getFlowAutoSend()) flowTimer.current = window.setTimeout(() => sendText(v), FLOW_SEND_DELAY_MS);
+  };
+  useEffect(() => () => { if (flowTimer.current) clearTimeout(flowTimer.current); }, []);
+  const submitTyped = (e: FormEvent) => {
+    e.preventDefault();
+    sendText(typed);
   };
   const dismiss = () => { draft.current = null; setStep(null); setUndoLeft(0); stopSpeaking(); };
 
@@ -469,9 +487,10 @@ export function VoicePanel({ lang, engine, onChanged }: { lang: Lang; engine: En
           <form className="type-form" onSubmit={submitTyped}>
             {noVoiceAtAll && <div className="small muted">Is browser mein speech recognition nahi hai (Chrome use karein). Yahan likhiye:</div>}
             <div className="row">
-              <input className="input" value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Ramesh ne 120 udhaar liya" aria-label="Type a command" />
+              <input className="input" value={typed} onChange={(e) => onTyped(e.target.value)} placeholder="Ramesh ne 120 udhaar liya" aria-label="Type a command" />
               <button className="btn primary" type="submit" disabled={busy}>Bhejein</button>
             </div>
+            <div className="small muted flow-hint">Wispr Flow app? Box mein click karke <b>fn</b> dabaa kar boliye. Apne aap bhej denge.</div>
             {!noVoiceAtAll && <button type="button" className="link-btn" onClick={() => setTyping(false)}>🎙️ Wapas mic</button>}
           </form>
         ) : (

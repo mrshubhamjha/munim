@@ -123,7 +123,7 @@ const phone = { viewport: { width: 412, height: 915 }, deviceScaleFactor: 2, isM
   check("credit saved reply", r === "Ramesh ke 120 rupaye udhaar likh diye. Ab kul 460 baaki.", r);
   check("undo button visible", await page.getByRole("button", { name: /Undo/ }).isVisible());
   check("total updated to ₹1,890", (await page.locator(".total-card .amount").innerText()).includes("1,890"));
-  check("today's card shows transcript", await page.getByText("heard: “Ramesh ne 120 ka saaman liya, udhaar”").isVisible());
+  check("today's card shows transcript", await page.getByText(/heard( via Wispr Flow)?: “Ramesh ne 120 ka saaman liya, udhaar”/).isVisible());
 
   await page.getByRole("button", { name: /Undo/ }).click();
   await page.getByText("Pichli entry hata di.").waitFor();
@@ -259,6 +259,15 @@ const phone = { viewport: { width: 412, height: 915 }, deviceScaleFactor: 2, isM
   const exp = await page.request.get(`${base}/api/export/customers.csv`);
   check("customer export downloads as CSV", exp.ok() && (exp.headers()["content-disposition"] ?? "").includes("munim-customers.csv"));
 
+  // Wispr Flow's app dictates a whole sentence into the text box: Munim sends it by itself.
+  await page.goto(`${base}/#/`);
+  if (!(await page.locator(".type-form input").isVisible().catch(() => false))) await page.getByRole("button", { name: /Type karein/ }).click();
+  await page.locator(".type-form input").fill("Pinky ne 30 udhaar liya");
+  const flowSent = await page.getByText(/Pinky ke 30 rupaye udhaar likh diye/).first().waitFor({ timeout: 6000 }).then(() => true).catch(() => false);
+  check("Wispr Flow app dictation is sent without pressing Bhejein", flowSent);
+  check("entry says heard via Wispr Flow", await page.getByText("heard via Wispr Flow: “Pinky ne 30 udhaar liya”").first().isVisible().catch(() => false));
+  await shot(page, "23-wispr-flow-app");
+
   check("no console/page errors", errors.length === 0, errors.slice(0, 3).join(" | "));
 
   const dark = await browser.newContext({ ...phone, colorScheme: "dark" });
@@ -373,7 +382,7 @@ if (MIC_WAV) {
   check("Wispr got 16 kHz mono 16-bit WAV", !!wisprSeen && wisprSeen.riff === "RIFF" && wisprSeen.wave === "WAVE" && wisprSeen.rate === 16000 && wisprSeen.channels === 1 && wisprSeen.bits === 16, JSON.stringify({ ...wisprSeen, dictionary: undefined }));
   check("Wispr got Bearer key, language and names", wisprSeen?.auth === "Bearer test-key" && JSON.stringify(wisprSeen.language) === '["hi","en"]' && wisprSeen.dictionary?.includes("Ramesh"));
   check("audio length about the hold time", wisprSeen && wisprSeen.seconds > 1.5 && wisprSeen.seconds < 4, `${wisprSeen?.seconds.toFixed(2)} s`);
-  check("today's card says heard via Wispr", await page.getByText("heard: “Ramesh ne 120 ka saaman liya, udhaar”").isVisible());
+  check("today's card says heard via Wispr", await page.getByText("heard via Wispr Flow: “Ramesh ne 120 ka saaman liya, udhaar”").isVisible());
   await page.waitForFunction(() => window.__played.length > 0, null, { timeout: 10000 }).catch(() => {});
   const played = await page.evaluate(() => window.__played.length);
   const said = sarvamSeen[sarvamSeen.length - 1];

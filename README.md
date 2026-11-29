@@ -74,7 +74,10 @@ Copy `.env.example` to `.env` to set them. `.env` is git-ignored.
 
 ## How Wispr Flow is used
 
-Wispr Flow is the main speech engine.
+Wispr Flow is the main speech engine, in two ways:
+
+- **Wispr Flow's own app (no API key):** with Flow running on Mac or Windows (or its phone keyboard), click Munim's **⌨️ Type karein** box, hold **fn** and speak. Flow types the sentence in; Munim sees a whole sentence land at once, sends it by itself after a short pause, and tags the entry "heard via Wispr Flow". Turn auto-send off in Settings if you prefer to press Bhejein.
+- **Wispr Flow API (`WISPR_API_KEY`):** the mic button records audio and Munim sends it to Flow's REST API with the shop's customer names as context:
 
 1. The shopkeeper holds the mic button. The browser records with `MediaRecorder` and shows a live level meter. If the input stays quiet, it shows "Phone paas laake boliye".
 2. On release, the browser converts the clip to **16 kHz mono 16-bit PCM WAV** with the Web Audio API, so the server needs no ffmpeg, and posts it to `POST /api/stt`.
