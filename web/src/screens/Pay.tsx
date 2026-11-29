@@ -4,8 +4,16 @@ import { rupees } from "../format";
 
 /** Reads a upi://pay link from the page address (#/pay?u=…). Only upi://pay links are accepted. */
 export function readPayLink(hash: string): { upi: string; payee: string; name: string; amount: number | null } | null {
-  const q = hash.split("?")[1] ?? "";
-  const u = new URLSearchParams(q).get("u");
+  const params = new URLSearchParams(hash.split("?")[1] ?? "");
+  let u = params.get("u");
+  // Short form: #/pay?pa=shop@okaxis&am=80.00&pn=Shop+Name&tn=MUNIM-4
+  const pa = params.get("pa");
+  if (!u && pa) {
+    if (!/^[\w.-]+@[\w.-]+$/.test(pa)) return null;
+    const am = params.get("am");
+    if (am && !/^\d+(\.\d{1,2})?$/.test(am)) return null;
+    u = `upi://pay?pa=${encodeURIComponent(pa)}&pn=${encodeURIComponent(params.get("pn") ?? "")}${am ? `&am=${am}` : ""}${params.get("tn") ? `&tn=${encodeURIComponent(params.get("tn")!)}` : ""}`;
+  }
   if (!u || !/^upi:\/\/pay\?/i.test(u)) return null;
   const p = new URLSearchParams(u.slice(u.indexOf("?") + 1));
   const am = Number(p.get("am"));

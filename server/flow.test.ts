@@ -381,13 +381,10 @@ describe("pay-page links in messages", () => {
   it("reminders and bills link to Munim's pay page, which carries the exact UPI amount", async () => {
     const s = await flow.handle({ text: "Ramesh ko reminder bhejo", origin: "https://munim.example" });
     if (s.type !== "reminder") throw new Error(s.type);
-    expect(s.message).toContain("https://munim.example/#/pay?u=");
-    const u = new URL(s.message.match(/https:\/\/\S+/)![0].replace("/#/pay?", "/pay?")).searchParams.get("u")!;
-    expect(u).toBe(s.upi_link);
-    expect(u).toContain("am=340.00");
+    expect(s.message).toContain("https://munim.example/#/pay?pa=sharmakirana@okaxis&am=340.00&pn=Sharma+Kirana+Store&tn=MUNIM-1");
     const b = await flow.handle({ text: "Ramesh ko adha kilo kanda 30 rupaye ek kilo tamatar 50 rupaye bill banao", origin: "https://munim.example" });
     if (b.type !== "bill") throw new Error(b.type);
-    expect(b.bill.message).toContain("https://munim.example/#/pay?u=" + encodeURIComponent(b.bill.upi_link));
+    expect(b.bill.message).toContain("https://munim.example/#/pay?pa=sharmakirana@okaxis&am=80.00&pn=Sharma+Kirana+Store&tn=MUNIM-1");
   });
   it("without an origin it falls back to the plain UPI link", async () => {
     const s = await say("Ramesh ko reminder bhejo");

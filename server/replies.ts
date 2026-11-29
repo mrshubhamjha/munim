@@ -136,7 +136,12 @@ export function reminderMessage(lang: Lang, name: string, shop: string, amount: 
  * page instead: amount, a QR for exactly that amount, and an "open UPI app" button.
  */
 export function payPageUrl(origin: string | null, upi: string): string {
-  return origin ? `${origin.replace(/\/+$/, "")}/#/pay?u=${encodeURIComponent(upi)}` : upi;
+  if (!origin) return upi;
+  // Readable in a chat: pa=shop@okaxis&am=80.00&pn=Sharma+Kirana+Store&tn=MUNIM-4
+  const q = new URLSearchParams(upi.slice(upi.indexOf("?") + 1));
+  const enc = (v: string) => encodeURIComponent(v).replace(/%40/g, "@").replace(/%20/g, "+");
+  const parts = ["pa", "am", "pn", "tn"].filter((k) => q.get(k)).map((k) => `${k}=${enc(q.get(k)!)}`);
+  return `${origin.replace(/\/+$/, "")}/#/pay?${parts.join("&")}`;
 }
 
 /** WhatsApp text for a spoken bill, with the UPI link for the exact total. */
