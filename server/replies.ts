@@ -125,17 +125,25 @@ export const R = {
 /** WhatsApp reminder text in the customer's language. */
 export function reminderMessage(lang: Lang, name: string, shop: string, amount: number, upi: string): string {
   return {
-    hi: `Namaste ${name}, ${shop} mein aapka ₹${inr(amount)} udhaar baaki hai. Kripya is link se UPI payment karein: ${upi} Dhanyavaad!`,
-    mr: `Namaskar ${name}, ${shop} madhye tumche ₹${inr(amount)} udhaar baaki aahe. Krupaya ya link ne UPI payment kara: ${upi} Dhanyavaad!`,
-    en: `Hello ${name}, ₹${inr(amount)} is due at ${shop}. Please pay by UPI using this link: ${upi} Thank you!`,
+    hi: `Namaste ${name}, ${shop} mein aapka ₹${inr(amount)} udhaar baaki hai. Is link par QR scan karein ya UPI app se pay karein: ${upi} Dhanyavaad!`,
+    mr: `Namaskar ${name}, ${shop} madhye tumche ₹${inr(amount)} udhaar baaki aahe. Ya link var QR scan kara kiva UPI app ne pay kara: ${upi} Dhanyavaad!`,
+    en: `Hello ${name}, ₹${inr(amount)} is due at ${shop}. Open this link to scan the QR or pay with your UPI app: ${upi} Thank you!`,
   }[lang];
+}
+
+/**
+ * WhatsApp shows upi:// links as plain text, so messages link to Munim's pay
+ * page instead: amount, a QR for exactly that amount, and an "open UPI app" button.
+ */
+export function payPageUrl(origin: string | null, upi: string): string {
+  return origin ? `${origin.replace(/\/+$/, "")}/#/pay?u=${encodeURIComponent(upi)}` : upi;
 }
 
 /** WhatsApp text for a spoken bill, with the UPI link for the exact total. */
 export function billMessage(lang: Lang, name: string | null, shop: string, items: { name: string; qty_text: string | null; amount: number }[], total: number, upi: string): string {
   const lines = items.map((i) => `• ${i.name}${i.qty_text ? ` (${i.qty_text})` : ""}: ₹${inr(i.amount)}`).join("\n");
   const head = { hi: `Namaste${name ? ` ${name}` : ""}, ${shop} ka bill:`, mr: `Namaskar${name ? ` ${name}` : ""}, ${shop} che bill:`, en: `Hello${name ? ` ${name}` : ""}, your bill from ${shop}:` }[lang];
-  const foot = { hi: `Kul: ₹${inr(total)}\nUPI se pay karein: ${upi}`, mr: `Ekun: ₹${inr(total)}\nUPI ne pay kara: ${upi}`, en: `Total: ₹${inr(total)}\nPay by UPI: ${upi}` }[lang];
+  const foot = { hi: `Kul: ₹${inr(total)}\nQR / UPI se pay karein: ${upi}`, mr: `Ekun: ₹${inr(total)}\nQR / UPI ne pay kara: ${upi}`, en: `Total: ₹${inr(total)}\nPay with the QR or UPI: ${upi}` }[lang];
   return `${head}\n${lines}\n${foot}`;
 }
 

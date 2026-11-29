@@ -6,6 +6,7 @@ import { CustomerDetail } from "./screens/CustomerDetail";
 import { Payments } from "./screens/Payments";
 import { Settings } from "./screens/Settings";
 import { ImportExport } from "./screens/ImportExport";
+import { Pay } from "./screens/Pay";
 import { setServerTts } from "./voice";
 import { isNative, startUpiSmsWatcher, watchListenRequests, LISTEN_EVENT } from "./native";
 
@@ -19,7 +20,7 @@ export type Route =
 
 function parseHash(): Route {
   const h = location.hash.replace(/^#\/?/, "");
-  const [a, b] = h.split("/");
+  const [a, b] = h.split("?")[0].split("/");
   if (a === "customers" && b) return { name: "customer", id: Number(b) };
   if (a === "customers") return { name: "customers" };
   if (a === "payments") return { name: "payments" };
@@ -72,6 +73,9 @@ export function App() {
       window.removeEventListener("focus", onVisible);
     };
   }, [refresh]);
+
+  // The customer-facing pay page needs nothing from the shop.
+  if (/^#\/pay(\?|$)/.test(location.hash)) return <Pay />;
 
   if (!state) {
     return <div className="app"><div className="empty">{error ? `Server se connect nahi hua: ${error}` : "Khul raha hai…"}</div></div>;

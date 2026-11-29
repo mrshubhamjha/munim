@@ -168,8 +168,17 @@ const phone = { viewport: { width: 412, height: 915 }, deviceScaleFactor: 2, isM
   check("reminder reply", r === "Ramesh ko reminder bhej rahe hain.", r);
   await shot(page, "07-reminder");
   const waHref = await page.locator("a.wa-btn").getAttribute("href");
-  check("WhatsApp button has wa.me link with amount + UPI", !!waHref && waHref.startsWith("https://wa.me/919800000001?text=") && decodeURIComponent(waHref).includes("₹410") && decodeURIComponent(waHref).includes("upi://pay"), pop ? `popup opened: ${pop.url().slice(0, 40)}` : "popup blocked; button shown");
+  check("WhatsApp button has wa.me link with amount + UPI", !!waHref && waHref.startsWith("https://wa.me/919800000001?text=") && decodeURIComponent(waHref).includes("₹410") && decodeURIComponent(waHref).includes("/#/pay?u=upi"), pop ? `popup opened: ${pop.url().slice(0, 40)}` : "popup blocked; button shown");
   if (pop) await pop.close();
+
+  // The link in the reminder opens a pay page: amount + QR for exactly that amount + UPI button.
+  const payUrl = decodeURIComponent(waHref).match(/https?:\/\/\S+\/#\/pay\?u=\S+/)?.[0];
+  const payPage = await ctx.newPage();
+  await payPage.goto(payUrl);
+  const payQr = await payPage.locator("img.pay-qr").waitFor({ timeout: 5000 }).then(() => true).catch(() => false);
+  check("reminder link opens a pay page with QR and the exact amount", payQr && (await payPage.locator(".pay-amt").innerText()) === "₹410" && ((await payPage.locator("a.pay-btn").getAttribute("href")) ?? "").startsWith("upi://pay?"));
+  await shot(payPage, "25-pay-page");
+  await payPage.close();
 
   // Bulk reminders: one WhatsApp row per customer with a number, highest due first.
   r = await typeCommand(page, "Sabko reminder bhejo");

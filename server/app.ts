@@ -56,6 +56,8 @@ export function createApp(ledger: DB | CtxProvider, config: AppConfig = readConf
   app.use(express.json({ limit: "1mb" }));
   // Per-visitor demos: give a new visitor their cookie on the first request (the page itself).
   app.use((req, res, next) => { provider.prepare(req, res); next(); });
+  // Public address for pay-page links in WhatsApp messages (behind Railway's proxy: https).
+  const originOf = (req: express.Request) => `${req.protocol}://${req.get("host")}`;
 
   // Speech-to-text through Wispr Flow. The key never reaches the browser.
   app.post("/api/stt", async (req, res) => {
@@ -116,6 +118,7 @@ export function createApp(ledger: DB | CtxProvider, config: AppConfig = readConf
     const { store, flow } = provider.get(req);
     const c = store.customer(Number(req.params.id));
     if (!c) return res.status(404).json({ error: "not found" });
+    flow.setOrigin(originOf(req));
     const r = flow.buildReminder(c);
     res.json({ customer: c, entries: store.entriesFor(c.id), upi_link: r.upi_link, wa_link: r.wa_link, message: r.message });
   });
@@ -140,6 +143,7 @@ export function createApp(ledger: DB | CtxProvider, config: AppConfig = readConf
         latency_ms: Number.isFinite(b.latency_ms) ? b.latency_ms : null,
         stt_confidence: Number.isFinite(b.stt_confidence) ? b.stt_confidence : null,
         draft: b.draft ?? null,
+        origin: originOf(req),
         day_start: typeof b.day_start === "string" ? b.day_start : null,
         choice: b.choice ?? null,
         // Over the limit: rules only, no LLM call.
@@ -168,6 +172,7 @@ export function createApp(ledger: DB | CtxProvider, config: AppConfig = readConf
 
   app.post("/api/reminders", (req, res) => {
     const { flow } = provider.get(req);
+    flow.setOrigin(originOf(req));
     res.json(flow.sendReminder(Number(req.body?.customer_id)));
   });
 
@@ -309,6 +314,7 @@ export function createApp(ledger: DB | CtxProvider, config: AppConfig = readConf
   app.post("/api/reminders/all", (req, res) => {
     const { flow } = provider.get(req);
     const min = Number(req.body?.min);
+    flow.setOrigin(originOf(req));
     res.json(flow.remindAll(Number.isFinite(min) && min > 0 ? min : null));
   });
 

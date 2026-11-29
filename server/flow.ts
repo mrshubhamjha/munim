@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { parseCommand, parseAmount, parsePhone, matchCustomer, rankCustomers, pickAmount, tokenize, key, parseBill, looksLikeBill, type Intent, type BillItem } from "./parser";
-import { R, reminderMessage, billMessage, upiLink, waLink, type Lang } from "./replies";
+import { R, reminderMessage, billMessage, payPageUrl, upiLink, waLink, type Lang } from "./replies";
 import type { Customer, DaySummary, EntryRow, Store } from "./store";
 
 /* ------------------------------------------------------------------------ *
@@ -62,6 +62,8 @@ export type Step =
 export interface BulkItem { customer_id: number; name: string; balance_paise: number; wa_link: string; message: string }
 
 export interface CommandInput {
+  /** This server's public address ("https://munim…"), for pay-page links in messages. */
+  origin?: string | null;
   /** Client's local midnight as an ISO timestamp, for "today" in the summary. */
   day_start?: string | null;
   text: string;
@@ -85,13 +87,21 @@ const UNUSUAL_FACTOR = 5;
 const LOW_STT_CONFIDENCE = 0.5;
 
 export class Flow {
+  /** Public address for pay-page links (set from each request; PUBLIC_URL wins). */
+  private origin: string | null = (process.env.PUBLIC_URL || "").trim() || null;
+
   constructor(private store: Store, private llm: LlmParse | null = null) {}
+
+  setOrigin(origin: string | null | undefined): void {
+    if (!process.env.PUBLIC_URL && origin) this.origin = origin;
+  }
 
   private lang(): Lang {
     return this.store.shop().reply_language;
   }
 
   async handle(input: CommandInput): Promise<Step> {
+    this.setOrigin(input.origin);
     const text = (input.text ?? "").trim();
     if (input.draft && input.draft.pending) {
       const draft = DraftSchema.parse(input.draft);
@@ -318,7 +328,7 @@ export class Flow {
     const total = Math.round(items.reduce((s, i) => s + i.amount, 0) * 100) / 100;
     const name = customer?.name ?? spokenName ?? null;
     const upi = upiLink(shop.upi_id || "", shop.name, total, customer?.id ?? 0);
-    const message = billMessage(customer?.language ?? shop.reply_language, name, shop.name, items, total, upi);
+    const message = billMessage(customer?.language ?? shop.reply_language, name, shop.name, items, total, payPageUrl(this.origin, upi));
     const draft = this.blankDraft("make_bill");
     draft.transcript = text;
     draft.voice_command_id = vcId;
@@ -376,7 +386,7 @@ export class Flow {
     const shop = this.store.shop();
     const amount = customer.balance_paise / 100;
     const upi = upiLink(shop.upi_id || "", shop.name, amount, customer.id);
-    const message = reminderMessage(customer.language, customer.name, shop.name, amount, upi);
+    const message = reminderMessage(customer.language, customer.name, shop.name, amount, payPageUrl(this.origin, upi));
     return { message, upi_link: upi, wa_link: customer.phone ? waLink(customer.phone, message) : "" };
   }
 
