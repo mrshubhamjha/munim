@@ -46,6 +46,8 @@ docker compose up
 # open http://localhost:3000
 ```
 
+On a Mac with [Colima](https://github.com/abiosoft/colima): if the container runs but `localhost:3000` refuses to connect, restart Colima with `colima stop && colima start --port-forwarder grpc`.
+
 `docker compose up` pulls the same image, or builds it from the folder if it can't. Keys are optional: add `-e SARVAM_API_KEY=… -e WISPR_API_KEY=…` to `docker run`, or put them in a `.env` file next to `docker-compose.yml`. Keep entries across restarts with `-v munim-data:/app/data`. Every push to `main` runs the tests, smoke-tests the image (voice command, PDF/Excel import, private demo mode, restart with a volume) and publishes it, in `.github/workflows/docker.yml`.
 
 No `.env` file or keys are needed. On first start, Munim seeds a demo shop, **Sharma Kirana Store**, with 5 customers and their balances. Use **Chrome** for the browser speech fallback. Browsers only allow the microphone on `localhost` or HTTPS.
