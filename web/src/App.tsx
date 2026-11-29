@@ -84,7 +84,7 @@ export function App() {
       {route.name === "customer" && <CustomerDetail id={route.id} state={state} refresh={refresh} />}
       {route.name === "payments" && <Payments refresh={refresh} state={state} />}
       {route.name === "settings" && <Settings state={state} refresh={refresh} />}
-      {route.name === "import" && <ImportExport refresh={refresh} />}
+      {route.name === "import" && <ImportExport refresh={refresh} photo={!!state.keys.photo} />}
       <Nav route={route} />
     </div>
   );

@@ -14,7 +14,14 @@ Built for the Scaler × Wispr Flow "India Runs on Voice" hackathon (Livelihoods 
 3. Say **"Ramesh ko reminder bhejo"**. WhatsApp opens with a message in the customer's language and a UPI pay link. The customer's page also shows a UPI QR code.
 4. Say **"Sabko reminder bhejo"** (or "Jinka 500 se zyada baaki hai unko reminder bhejo"). Munim lists everyone who owes, highest first, with one WhatsApp button each, and marks each one ✓ as you send it. Customers with no number get a "Number jodein" button.
 5. Say **"Aaj ka hisaab batao"** for the day's summary: credit given, money back, total due and the biggest dues. At closing time (9 pm by default, set in Settings) Munim shows and speaks this summary once a day if the app is open.
-6. **Switch from Khatabook in a minute:** Settings → Import / Export. Upload Khatabook's *Customer List Report* PDF, or any Excel/CSV export (OkCredit, Vyapar, Tally, a hand-made sheet). Munim detects the columns (Name, Phone, You'll Get / You'll Give, Balance Dr/Cr, or Date + Amount + Type), shows a preview checked against the file's Grand Total, and imports with one tap. Existing customers are matched by phone or name, the same file can't be imported twice, and **Undo import** removes it all. **Export** downloads customers and entries as CSV that opens in Excel and imports back.
+6. **Switch from Khatabook in a minute:** Settings → Import / Export. Munim reads:
+   - Khatabook's *Customer List Report* PDF, and other apps' PDF tables (OkCredit, Vyapar party reports)
+   - Excel (.xlsx and old .xls) and CSV from any app or a hand-made sheet
+   - Tally masters XML (customers under *Sundry Debtors*, Tally's negative = debit = udhaar)
+   - Phone contacts (.vcf) to add customers with numbers
+   - **A photo of a paper khata page**, read by Claude vision (needs `LLM_API_KEY`)
+
+   It detects the columns (Name, Phone, You'll Get / You'll Give, Balance Dr/Cr, Date + Amount + Type, You Gave / You Got, Hindi headings), shows a preview checked against the file's own total, and imports with one tap. Existing customers are matched by phone or name, the same file can't be imported twice, and **Undo import** removes it all. **Export** downloads customers and entries as CSV that opens in Excel and imports back.
 7. Paste a bank's UPI SMS (or tap **Simulate UPI payment**). Munim matches it to the customer, clears the due and ignores a UTR it has already recorded.
 
 **Hands-free mode:** tap **🎧 Hands-free** once and just talk. Munim acts only on sentences that start with its name ("Munim, Ramesh ne 120 udhaar liya"), so normal shop chatter is ignored. After a question ("17 ya 70?") you can answer without the name. Saying just "Munim" gets "Haan ji, boliye", and "Munim, band karo" turns it off. The screen stays on while hands-free is active. It uses the browser's (or Android's) speech recognizer, because Wispr's REST API works on recorded clips, not a continuous stream.
@@ -42,6 +49,7 @@ No `.env` file or keys are needed. On first start, Munim seeds a demo shop, **Sh
 | `SARVAM_SPEAKER` | Sarvam voice name (e.g. `shubh`, `priya`, `ritu`, `aditya`) | Sarvam's default (`shubh`) |
 | `LLM_API_KEY` | Anthropic API key, used only when the rule parser is unsure | Rule-based parser only (it handles the whole core flow) |
 | `LLM_MODEL` | Claude model for the LLM fallback | `claude-haiku-5-5` |
+| `LLM_VISION_MODEL` | Claude model that reads photos of a paper khata (Import) | `claude-opus-5-5` |
 | `RATE_LIMIT_PER_MINUTE` | Wispr/LLM requests per minute per IP | `20` |
 | `RATE_LIMIT_PER_DAY` | Wispr/LLM requests per day in total | `1000` |
 | `DEMO_MODE` | `per_visitor` gives every visitor a private copy of the demo shop (a cookie picks `data/demos/<id>.db`; unused copies are deleted after 7 days). The live link uses this so judges don't see each other's entries | One shared ledger in `data/munim.db` |

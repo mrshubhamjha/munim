@@ -5,6 +5,7 @@ import { openDb, DB_PATH } from "./db";
 import { createApp, readConfig } from "./app";
 import { createLlmParser } from "./llm";
 import { DemoPool } from "./demos";
+import { createPhotoReader } from "./importer";
 
 const config = readConfig();
 const llm = config.llmKey ? createLlmParser(config.llmKey, config.llmModel) : null;
@@ -13,7 +14,10 @@ const perVisitor = (process.env.DEMO_MODE || "").trim() === "per_visitor";
 const demoDir = path.join(path.dirname(DB_PATH), "demos");
 const pool = perVisitor ? new DemoPool(demoDir, llm) : null;
 if (pool) setInterval(() => pool.cleanup(), 3_600_000).unref();
-const { app } = createApp(pool ?? openDb(), config, llm);
+// Reading a photo of a handwritten khata needs a strong vision model.
+const visionModel = (process.env.LLM_VISION_MODEL || "claude-opus-5-5").trim();
+const photo = config.llmKey ? createPhotoReader(config.llmKey, visionModel) : null;
+const { app } = createApp(pool ?? openDb(), config, llm, { photo });
 const port = Number(process.env.PORT) || 3000;
 
 app.listen(port, () => {
@@ -22,4 +26,5 @@ app.listen(port, () => {
   console.log(`  speech:   ${config.wisprKey ? "Wispr Flow" : "Browser (Wispr key not set)"}`);
   console.log(`  voice:    ${config.sarvamKey ? `Sarvam ${config.sarvamModel}` : "Browser voice (Sarvam key not set)"}`);
   console.log(`  parser:   rules${config.llmKey ? ` + LLM (${config.llmModel})` : " only (LLM key not set)"}`);
+  console.log(`  import:   PDF, Excel, CSV, Tally XML, contacts${photo ? ` + khata photos (${visionModel})` : " (khata photos need LLM_API_KEY)"}`);
 });

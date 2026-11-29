@@ -28,24 +28,24 @@ export function parseCsv(text: string): string[][] {
   return rows.filter((r) => r.some((c) => c.trim() !== ""));
 }
 
-type Role = "name" | "phone" | "get" | "give" | "balance" | "date" | "amount" | "type" | "gave" | "got" | "note";
+export type Role = "name" | "phone" | "get" | "give" | "balance" | "date" | "amount" | "type" | "gave" | "got" | "note";
 
 // Header words from Khatabook, OkCredit, Vyapar, Tally, bank-style sheets and Munim's own export.
 const HEADERS: Array<[Role, RegExp]> = [
   ["gave", /^(you gave|gave|diye|udhaar diya|given)$/],
   ["got", /^(you got|got|mile|received|jama mila)$/],
-  ["get", /^(you'?ll get|you will get|to collect|to be collected|receivable|due|dues|udhaar|udhar|baaki|baki|lena|debit|dr|debit balance|dr amount|debit amount)$/],
-  ["give", /^(you'?ll give|you will give|to be given|payable|advance|dena|credit|cr|credit balance|cr amount|credit amount)$/],
+  ["get", /^(you'?ll get|you will get|to collect|to be collected|receivable|receivable balance|total receivable|due|dues|udhaar|udhar|baaki|baki|lena|debit|dr|debit balance|dr amount|debit amount)$/],
+  ["give", /^(you'?ll give|you will give|to be given|payable|payable balance|total payable|advance|dena|credit|cr|credit balance|cr amount|credit amount)$/],
   ["balance", /^(balance|net balance|closing balance|outstanding|current balance|amount due)$/],
   ["name", /^(name|customer|customer name|party|party name|naam|account|account name|ledger|ledger name|particulars)$/],
-  ["phone", /^(phone|phone number|mobile|mobile number|mobile no|contact|contact number|number|details|whatsapp)$/],
+  ["phone", /^(phone|phone number|phone no|mobile|mobile number|mobile no|contact|contact number|number|details|whatsapp)$/],
   ["date", /^(date|txn date|transaction date|entry date|tarikh|bill date)$/],
   ["amount", /^(amount|amt|rupees|rs|value|total)$/],
   ["type", /^(type|txn type|transaction type|entry type|dr\/cr|cr\/dr|kind)$/],
   ["note", /^(note|notes|remark|remarks|description|narration|item|items)$/],
 ];
 
-function roleOf(header: Cell): Role | null {
+export function roleOf(header: Cell): Role | null {
   const h = String(header ?? "").toLowerCase().replace(/[’`]/g, "'").replace(/[₹().:]/g, " ").replace(/\s+/g, " ").trim();
   for (const [role, re] of HEADERS) if (re.test(h)) return role;
   return null;

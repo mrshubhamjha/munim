@@ -11,7 +11,8 @@ export interface ImportRow {
   note: string | null;
 }
 
-export type ImportFormat = "khatabook_pdf" | "csv" | "xlsx";
+export type ImportFormat = "khatabook_pdf" | "pdf" | "csv" | "xlsx" | "xls" | "tally_xml" | "vcf" | "photo";
+export const IMPORT_FORMATS = ["khatabook_pdf", "pdf", "csv", "xlsx", "xls", "tally_xml", "vcf", "photo"] as const;
 
 export interface ParsedFile {
   format: ImportFormat;

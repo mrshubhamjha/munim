@@ -234,7 +234,7 @@ const phone = { viewport: { width: 412, height: 915 }, deviceScaleFactor: 2, isM
   // Import from Khatabook: upload the (fake) Customer List Report PDF, preview, import, undo.
   const totalBefore = (await (await page.request.get(`${base}/api/state`)).json()).totals.total_paise;
   await page.getByRole("button", { name: /Import \/ .*Export/ }).click();
-  await page.locator('input[type="file"]').setInputFiles(path.resolve("server/importer/fixtures/khatabook-sample.pdf"));
+  await page.locator('input[aria-label="Import file"]').setInputFiles(path.resolve("server/importer/fixtures/khatabook-sample.pdf"));
   await page.locator('[aria-label="Import preview"]').waitFor({ timeout: 15000 });
   await shot(page, "21-import-preview", true);
   const prevText = await page.locator('[aria-label="Import preview"]').innerText();
@@ -249,6 +249,13 @@ const phone = { viewport: { width: 412, height: 915 }, deviceScaleFactor: 2, isM
   await page.getByText("hataya gaya").waitFor({ timeout: 5000 });
   const totalUndone = (await (await page.request.get(`${base}/api/state`)).json()).totals.total_paise;
   check("undo import restores the ledger", totalUndone === totalBefore);
+  // Tally XML masters import too; the photo button needs a key.
+  check("khata photo button disabled without a key", await page.getByRole("button", { name: /Khata ki photo/ }).isDisabled());
+  await page.locator('input[aria-label="Import file"]').setInputFiles(path.resolve("server/importer/fixtures/tally-masters.xml"));
+  await page.locator('[aria-label="Import preview"]').waitFor({ timeout: 10000 });
+  const tallyText = await page.locator('[aria-label="Import preview"]').innerText();
+  check("Tally XML preview: 2 Sundry Debtors", tallyText.includes("Tally XML") && tallyText.includes("Ramu Traders & Sons") && !tallyText.includes("Gupta Wholesale"), tallyText.slice(0, 60).replace(/\n/g, " "));
+  await page.getByRole("button", { name: "Cancel" }).click();
   const exp = await page.request.get(`${base}/api/export/customers.csv`);
   check("customer export downloads as CSV", exp.ok() && (exp.headers()["content-disposition"] ?? "").includes("munim-customers.csv"));
 

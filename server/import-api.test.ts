@@ -5,12 +5,13 @@ import type { AddressInfo } from "node:net";
 import type { Server } from "node:http";
 import { openDb } from "./db";
 import { createApp } from "./app";
+import { photoResult, type PhotoReader } from "./importer";
 
 let server: Server | null = null;
 afterEach(() => { server?.close(); server = null; });
 
-async function start() {
-  const { app } = createApp(openDb(":memory:"), { wisprKey: "", llmKey: "", llmModel: "x" });
+async function start(photo: PhotoReader | null = null) {
+  const { app } = createApp(openDb(":memory:"), { wisprKey: "", llmKey: "", llmModel: "x", perMinute: 2 }, null, { photo });
   server = app.listen(0);
   await new Promise((r) => server!.once("listening", r));
   const base = `http://127.0.0.1:${(server!.address() as AddressInfo).port}`;
@@ -103,5 +104,33 @@ describe("import API", () => {
     expect(prev.body.kind).toBe("balances");
     expect(prev.body.totals.credit).toBe(1890);
     expect(prev.body.existing).toHaveLength(5); // same names/phones as the seed shop
+  });
+
+  it("reads a khata photo through the photo reader, rate-limited", async () => {
+    let calls = 0;
+    const s = await start(async () => {
+      calls++;
+      return photoResult({ kind: "balances", readable: true, page_total: null, rows: [{ name: "Kamla", phone: null, type: "credit", amount: 210, date: null, note: null, unsure: false }] });
+    });
+    expect((await s.get("/api/state")).keys.photo).toBe(true);
+    const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4]).toString("base64");
+    const r = await s.post("/api/import/preview", { file_name: "khata-photo.jpg", data: jpeg });
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({ format: "photo", customers: 1, totals: { credit: 210, payment: 0 } });
+    const done = await s.post("/api/import/commit", commitBody(r.body));
+    expect(done.body.import.source).toBe("Khata photo");
+    await s.post("/api/import/preview", { file_name: "a.jpg", data: jpeg });
+    const limited = await s.post("/api/import/preview", { file_name: "b.jpg", data: jpeg });
+    expect(limited.status).toBe(422);
+    expect(limited.body.error).toMatch(/thodi der/);
+    expect(calls).toBe(2);
+  });
+
+  it("without a key, a photo explains that it needs one", async () => {
+    const s = await start();
+    expect((await s.get("/api/state")).keys.photo).toBe(false);
+    const r = await s.post("/api/import/preview", { file_name: "k.jpg", data: Buffer.from([0xff, 0xd8, 0xff, 0xe0]).toString("base64") });
+    expect(r.status).toBe(422);
+    expect(r.body.error).toMatch(/LLM_API_KEY/);
   });
 });

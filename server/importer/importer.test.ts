@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
-import { parseImportFile, parseCsv, parseMoney, parseDate, parsePhoneText, mergeRuns, ImportError } from "./index";
+import { parseImportFile, parseCsv, parseMoney, parseDate, parsePhoneText, mergeRuns, photoResult, ImportError } from "./index";
 
 const fx = (f: string) => new Uint8Array(fs.readFileSync(path.join(__dirname, "fixtures", f)));
 const enc = (s: string) => new TextEncoder().encode(s);
@@ -24,10 +24,10 @@ describe("Khatabook Customer List Report (PDF)", () => {
     expect(Math.round(credit * 100) / 100).toBe(117409.5);
   });
 
-  it("rejects a PDF that isn't a Khatabook report", async () => {
+  it("a PDF without a ledger table is explained", async () => {
     // A minimal valid one-page PDF with unrelated text.
     const pdf = "%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj 2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj 3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>endobj 4 0 obj<</Length 44>>stream\nBT /F1 12 Tf 20 100 Td (Hello invoice) Tj ET\nendstream endobj 5 0 obj<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF";
-    await expect(parseImportFile("x.pdf", enc(pdf))).rejects.toThrow(/Khatabook/);
+    await expect(parseImportFile("x.pdf", enc(pdf))).rejects.toThrow(/table nahi mili/);
   });
 
   it("joins words a PDF writer split into pieces", () => {
@@ -86,7 +86,7 @@ describe("CSV", () => {
 
   it("explains a file it can't map", async () => {
     await expect(parseImportFile("x.csv", enc("foo,bar\n1,2\n"))).rejects.toBeInstanceOf(ImportError);
-    await expect(parseImportFile("x.xls", enc("\xD0\xCF\x11\xE0 old excel"))).rejects.toThrow(/xlsx/);
+    await expect(parseImportFile("x.xls", new Uint8Array([0xd0, 0xcf, 0x11, 0xe0, 1, 2, 3, 4, 5]))).rejects.toBeInstanceOf(ImportError);
   });
 
   it("parses quoted cells with commas and newlines", () => {
@@ -115,5 +115,61 @@ describe("value parsing", () => {
     expect(parsePhoneText("+91 98111 22201")).toBe("9811122201");
     expect(parsePhoneText("1234567890")).toBeNull();
     expect(parsePhoneText("")).toBeNull();
+  });
+});
+
+describe("more formats", () => {
+  it("old Excel (.xls) via SheetJS", async () => {
+    const r = await parseImportFile("old.xls", fx("old-excel.xls"));
+    expect(r.format).toBe("xls");
+    expect(r.rows.map((x) => [x.name, x.phone, x.type, x.amount])).toEqual([["Old Ledger One", "9811155501", "credit", 800], ["Old Ledger Two", null, "payment", 120]]);
+  });
+
+  it("Tally masters XML (UTF-16): Sundry Debtors only, negative = Dr = udhaar", async () => {
+    const r = await parseImportFile("Master.xml", fx("tally-masters.xml"));
+    expect(r.format).toBe("tally_xml");
+    expect(r.rows).toEqual([
+      { name: "Ramu Traders & Sons", phone: "9811133301", type: "credit", amount: 5250.5, date: null, note: "Tally se opening balance" },
+      { name: "Shyam Kirana", phone: null, type: "payment", amount: 300, date: null, note: "Tally se advance" },
+    ]);
+  });
+
+  it("phone contacts (.vcf): names + mobiles, Devanagari, no landlines or duplicates", async () => {
+    const r = await parseImportFile("contacts.vcf", fx("contacts.vcf"));
+    expect(r.format).toBe("vcf");
+    expect(r.rows.map((x) => [x.name, x.phone, x.type])).toEqual([["Mohan Sharma", "9811144401", null], ["सीता देवी", "9811144402", null]]);
+    expect(r.warnings[0]).toMatch(/1 contacts/);
+  });
+
+  it("another app's PDF table (Vyapar/OkCredit-style party report)", async () => {
+    const r = await parseImportFile("party.pdf", fx("party-report.pdf"));
+    expect(r.format).toBe("pdf");
+    expect(r.rows.map((x) => [x.name, x.phone, x.type, x.amount])).toEqual([
+      ["Asha Medical", "9811166601", "credit", 1200],
+      ["Bunty Electricals Shop No 12", "9811166602", "payment", 450],
+      ["Chetan", null, "credit", 75.5],
+    ]);
+    expect(r.expected).toEqual({ credit: 1275.5, payment: 450 });
+  });
+
+  it("a photo needs the photo reader (LLM key)", async () => {
+    const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 0, 0, 0]);
+    await expect(parseImportFile("khata.jpg", jpeg)).rejects.toThrow(/LLM_API_KEY/);
+    const r = await parseImportFile("khata.jpg", jpeg, async (b64, type) => {
+      expect(type).toBe("image/jpeg");
+      expect(b64.length).toBeGreaterThan(0);
+      return photoResult({ kind: "balances", readable: true, page_total: 500, rows: [
+        { name: "Ramesh", phone: null, type: "credit", amount: 340, date: null, note: null, unsure: false },
+        { name: "Sunita", phone: "98111 77701", type: "credit", amount: 160, date: null, note: "doodh", unsure: true },
+      ] });
+    });
+    expect(r.format).toBe("photo");
+    expect(r.rows[1]).toMatchObject({ phone: "9811177701", amount: 160, note: "doodh (photo: check karein)" });
+    expect(r.expected).toEqual({ credit: 500, payment: 0 });
+    expect(r.warnings.join(" ")).toMatch(/1 line/);
+  });
+
+  it("an unreadable photo is explained", () => {
+    expect(() => photoResult({ kind: "balances", readable: false, page_total: null, rows: [] })).toThrow(/photo/);
   });
 });

@@ -14,7 +14,7 @@ export interface Entry {
 export interface AppState {
   shop: Shop;
   totals: { total_paise: number; customers_with_due: number; customer_count: number };
-  keys: { wispr: boolean; llm: boolean; tts: boolean };
+  keys: { wispr: boolean; llm: boolean; tts: boolean; photo?: boolean };
   /** True on the public link: this visitor has a private copy of the demo shop. */
   private_demo?: boolean;
 }

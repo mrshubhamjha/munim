@@ -7,7 +7,7 @@ import type { LlmParse } from "./flow";
 import { SAMPLE_SMS } from "./payments";
 import { sharedProvider, type CtxProvider } from "./demos";
 import { z } from "zod";
-import { parseImportFile, fileHash, ImportError, round2 } from "./importer";
+import { parseImportFile, fileHash, ImportError, round2, IMPORT_FORMATS, type PhotoReader } from "./importer";
 import { RateLimiter } from "./ratelimit";
 import { synthesizeSarvam, AudioCache, TtsError, TTS_MAX_CHARS } from "./tts";
 import { transcribeWithWispr, buildDictionary, WisprError } from "./wispr";
@@ -42,7 +42,7 @@ export function readConfig(env = process.env): AppConfig {
  * `ledger` is one database shared by everyone, or a provider that picks a
  * ledger per request (a separate demo per visitor on the public link).
  */
-export function createApp(ledger: DB | CtxProvider, config: AppConfig = readConfig(), llm: LlmParse | null = null) {
+export function createApp(ledger: DB | CtxProvider, config: AppConfig = readConfig(), llm: LlmParse | null = null, opts: { photo?: PhotoReader | null } = {}) {
   const provider: CtxProvider = "get" in ledger && "prepare" in ledger ? ledger : sharedProvider(ledger as DB, llm);
   const sttLimit = new RateLimiter(config.perMinute ?? 20, config.perDay ?? 1000);
   const llmLimit = new RateLimiter(config.perMinute ?? 20, config.perDay ?? 1000);
@@ -85,7 +85,7 @@ export function createApp(ledger: DB | CtxProvider, config: AppConfig = readConf
     res.json({
       shop: store.shop(),
       totals: store.totals(),
-      keys: { wispr: !!config.wisprKey, llm: !!config.llmKey, tts: !!config.sarvamKey },
+      keys: { wispr: !!config.wisprKey, llm: !!config.llmKey, tts: !!config.sarvamKey, photo: !!opts.photo },
       private_demo: provider.mode === "per_visitor",
     });
   });
@@ -213,7 +213,12 @@ export function createApp(ledger: DB | CtxProvider, config: AppConfig = readConf
     try {
       const fileName = String(req.body?.file_name ?? "file").slice(0, 120);
       const data = new Uint8Array(Buffer.from(String(req.body?.data ?? "").replace(/^data:[^,]*,/, ""), "base64"));
-      const parsed = await parseImportFile(fileName, data);
+      // A khata photo costs an LLM call: same per-IP limit as the LLM parser.
+      const photo = opts.photo ? (async (b64: string, type: Parameters<PhotoReader>[1]) => {
+        if (!llmLimit.allow(req.ip ?? "?")) throw new ImportError("Abhi bahut photos bheji gayi hain, thodi der baad koshish karein.");
+        return opts.photo!(b64, type);
+      }) : null;
+      const parsed = await parseImportFile(fileName, data, photo);
       const hash = fileHash(data);
       const keys = new Map<string, { name: string; existing: boolean }>();
       for (const r of parsed.rows) {
@@ -242,7 +247,7 @@ export function createApp(ledger: DB | CtxProvider, config: AppConfig = readConf
   const ImportBody = z.object({
     file_name: z.string().max(120),
     file_hash: z.string().regex(/^[a-f0-9]{64}$/),
-    format: z.enum(["khatabook_pdf", "csv", "xlsx"]),
+    format: z.enum(IMPORT_FORMATS),
     as_of: z.string().regex(/^\d{4}-\d\d-\d\d$/).nullable(),
     rows: z.array(z.object({
       name: z.string().trim().min(1).max(80),
@@ -259,7 +264,7 @@ export function createApp(ledger: DB | CtxProvider, config: AppConfig = readConf
     const { store } = provider.get(req);
     const b = ImportBody.parse(req.body);
     if (store.importByHash(b.file_hash)) return res.status(409).json({ error: "Yeh file pehle hi import ho chuki hai." });
-    const source = b.format === "khatabook_pdf" ? "Khatabook PDF" : b.format.toUpperCase();
+    const source = ({ khatabook_pdf: "Khatabook PDF", pdf: "PDF", csv: "CSV", xlsx: "Excel", xls: "Excel (.xls)", tally_xml: "Tally XML", vcf: "Contacts", photo: "Khata photo" } as const)[b.format];
     const imp = store.importRows({ source, file_name: b.file_name, file_hash: b.file_hash, as_of: b.as_of }, b.rows);
     res.json({ import: imp, totals: store.totals() });
   });

@@ -1,0 +1,100 @@
+/**
+ * Photo of a paper khata (handwritten notebook page) → import rows, read by
+ * Claude vision with a structured output schema. Only used when LLM_API_KEY is
+ * set; the shopkeeper always checks the preview before anything is saved.
+ */
+import Anthropic from "@anthropic-ai/sdk";
+import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
+import { z } from "zod";
+import { ImportError, parseDate, parsePhoneText, round2, type ImportRow, type ParsedFile } from "./types";
+
+export type PhotoReader = (imageBase64: string, mediaType: PhotoMediaType) => Promise<ParsedFile>;
+export type PhotoMediaType = "image/jpeg" | "image/png" | "image/webp" | "image/gif";
+
+export const KhataPageSchema = z.object({
+  kind: z.enum(["balances", "transactions"]),
+  rows: z.array(z.object({
+    name: z.string(),
+    phone: z.string().nullable(),
+    type: z.enum(["credit", "payment"]).nullable(),
+    amount: z.number(),
+    date: z.string().nullable(),
+    note: z.string().nullable(),
+    unsure: z.boolean(),
+  })),
+  page_total: z.number().nullable(),
+  readable: z.boolean(),
+});
+
+const SYSTEM = `You read photos of handwritten credit ledgers (khata / bahi-khata) from Indian kirana shops.
+Writing may be Hindi, Marathi or English, in Devanagari or Roman script, with Indian or Western digits.
+Return every customer line you can see, top to bottom.
+- name: as written; write it in Roman script if it is Devanagari, keeping it recognisable (रमेश → Ramesh).
+- phone: a 10-digit mobile number if written, else null.
+- If the page lists one balance per customer (a summary or "baaki" list): kind = "balances", type = "credit" for money the customer owes (udhaar, baaki, lena, Dr, +), "payment" for an advance the shop owes them (jama, advance, dena, Cr).
+- If the page lists dated entries: kind = "transactions", one row per entry, type = "credit" for goods given on credit (udhaar, diya, -> customer), "payment" for money received (jama, mila, paid, crossed-off / "paid" marks).
+- amount: rupees as a number. date: YYYY-MM-DD if written (Indian day/month order), else null. note: items written next to it (e.g. "atta 5kg"), else null.
+- Rows that are struck through completely and marked paid are payments of that amount, not new credit.
+- unsure: true if you could not read the name or amount with confidence.
+- page_total: a total written on the page, if any.
+- readable: false if this is not a ledger page or is too blurry to read.
+Never invent names or amounts. Skip lines you cannot read at all.`;
+
+export function createPhotoReader(apiKey: string, model: string): PhotoReader {
+  const client = new Anthropic({ apiKey, timeout: 90_000, maxRetries: 1 });
+  return async (imageBase64, mediaType) => {
+    let response;
+    try {
+      response = await client.messages.parse({
+        model,
+        max_tokens: 16000,
+        thinking: { type: "adaptive" },
+        output_config: { effort: "medium", format: zodOutputFormat(KhataPageSchema) },
+        system: SYSTEM,
+        messages: [{
+          role: "user",
+          content: [
+            { type: "image", source: { type: "base64", media_type: mediaType, data: imageBase64 } },
+            { type: "text", text: "Read this khata page." },
+          ],
+        }],
+      });
+    } catch (error) {
+      if (error instanceof Anthropic.AuthenticationError) throw new ImportError("LLM_API_KEY galat hai, photo nahi padh sakte.");
+      if (error instanceof Anthropic.RateLimitError) throw new ImportError("Abhi bahut requests hain, thodi der baad photo bhejein.");
+      if (error instanceof Anthropic.APIError) throw new ImportError(`Photo padhne mein dikkat (${error.status}). Dobara koshish karein.`);
+      throw new ImportError("Photo padhne mein dikkat. Dobara koshish karein.");
+    }
+    if (response.stop_reason === "refusal") throw new ImportError("Yeh photo padhi nahi ja sakti.");
+    const parsed = KhataPageSchema.safeParse(response.parsed_output);
+    if (!parsed.success) throw new ImportError("Photo se saaf list nahi bani. Seedhi aur roshni mein photo lein.");
+    return photoResult(parsed.data);
+  };
+}
+
+/** Clean the model's reading into import rows (also used by tests). */
+export function photoResult(page: z.infer<typeof KhataPageSchema>): ParsedFile {
+  if (!page.readable) throw new ImportError("Is photo mein khata page nahi dikha (ya bahut dhundhla hai). Seedhi aur roshni mein photo lein.");
+  const rows: ImportRow[] = [];
+  let unsure = 0;
+  for (const r of page.rows) {
+    const name = r.name.replace(/\s+/g, " ").trim().slice(0, 80);
+    if (!name) continue;
+    const amount = round2(Math.abs(r.amount));
+    if (r.unsure) unsure++;
+    rows.push({
+      name,
+      phone: parsePhoneText(r.phone),
+      type: amount > 0 ? r.type ?? "credit" : null,
+      amount: amount > 0 ? amount : 0,
+      date: r.date ? parseDate(r.date) : null,
+      note: [r.note?.trim(), r.unsure ? "(photo: check karein)" : null].filter(Boolean).join(" ").slice(0, 120) || (page.kind === "balances" ? "Khata photo se opening balance" : null),
+    });
+  }
+  if (rows.length === 0) throw new ImportError("Photo mein koi naam aur amount nahi mila.");
+  const warnings = ["Photo se padha gaya: har naam aur amount check karein."];
+  if (unsure) warnings.push(`${unsure} line(s) saaf nahi padhi gayi, unke aage "(photo: check karein)" likha hai.`);
+  // A written page total is checked only on a simple "who owes what" page.
+  const expected = page.page_total != null && page.kind === "balances" && rows.every((r) => r.type !== "payment") ? { credit: page.page_total, payment: 0 } : null;
+  return { format: "photo", kind: page.kind, rows, as_of: null, expected, warnings };
+}
