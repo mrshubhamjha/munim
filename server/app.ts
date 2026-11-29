@@ -2,10 +2,10 @@ import express from "express";
 import path from "node:path";
 import fs from "node:fs";
 import { resetDemo, type DB } from "./db";
-import { Store } from "./store";
 import { parseCommand } from "./parser";
-import { Flow, type LlmParse } from "./flow";
-import { Payments, SAMPLE_SMS } from "./payments";
+import type { LlmParse } from "./flow";
+import { SAMPLE_SMS } from "./payments";
+import { sharedProvider, type CtxProvider } from "./demos";
 import { RateLimiter } from "./ratelimit";
 import { synthesizeSarvam, AudioCache, TtsError, TTS_MAX_CHARS } from "./tts";
 import { transcribeWithWispr, buildDictionary, WisprError } from "./wispr";
@@ -36,10 +36,12 @@ export function readConfig(env = process.env): AppConfig {
   };
 }
 
-export function createApp(db: DB, config: AppConfig = readConfig(), llm: LlmParse | null = null) {
-  const store = new Store(db);
-  const flow = new Flow(store, llm);
-  const payments = new Payments(store);
+/**
+ * `ledger` is one database shared by everyone, or a provider that picks a
+ * ledger per request (a separate demo per visitor on the public link).
+ */
+export function createApp(ledger: DB | CtxProvider, config: AppConfig = readConfig(), llm: LlmParse | null = null) {
+  const provider: CtxProvider = "get" in ledger && "prepare" in ledger ? ledger : sharedProvider(ledger as DB, llm);
   const sttLimit = new RateLimiter(config.perMinute ?? 20, config.perDay ?? 1000);
   const llmLimit = new RateLimiter(config.perMinute ?? 20, config.perDay ?? 1000);
   // Every reply is spoken, so TTS gets twice the STT allowance.
@@ -49,9 +51,12 @@ export function createApp(db: DB, config: AppConfig = readConfig(), llm: LlmPars
   app.set("trust proxy", 1); // real client IP behind Railway/Render proxies
   app.use("/api/stt", express.json({ limit: "8mb" }));
   app.use(express.json({ limit: "1mb" }));
+  // Per-visitor demos: give a new visitor their cookie on the first request (the page itself).
+  app.use((req, res, next) => { provider.prepare(req, res); next(); });
 
   // Speech-to-text through Wispr Flow. The key never reaches the browser.
   app.post("/api/stt", async (req, res) => {
+    const { store } = provider.get(req);
     if (!config.wisprKey) return res.status(501).json({ error: "key not set" });
     if (!sttLimit.allow(req.ip ?? "?")) return res.status(429).json({ error: "rate limited" });
     const audio = typeof req.body?.audio === "string" ? req.body.audio.replace(/^data:[^,]*,/, "") : "";
@@ -72,15 +77,18 @@ export function createApp(db: DB, config: AppConfig = readConfig(), llm: LlmPars
     res.json({ ok: true });
   });
 
-  app.get("/api/state", (_req, res) => {
+  app.get("/api/state", (req, res) => {
+    const { store } = provider.get(req);
     res.json({
       shop: store.shop(),
       totals: store.totals(),
       keys: { wispr: !!config.wisprKey, llm: !!config.llmKey, tts: !!config.sarvamKey },
+      private_demo: provider.mode === "per_visitor",
     });
   });
 
   app.put("/api/shop", (req, res) => {
+    const { store } = provider.get(req);
     const { name, upi_id, reply_language, stt_engine } = req.body ?? {};
     const patch: Record<string, unknown> = {};
     if (typeof name === "string" && name.trim()) patch.name = name.trim();
@@ -90,16 +98,19 @@ export function createApp(db: DB, config: AppConfig = readConfig(), llm: LlmPars
     res.json(store.updateShop(patch));
   });
 
-  app.post("/api/reset", (_req, res) => {
+  app.post("/api/reset", (req, res) => {
+    const { db } = provider.get(req);
     resetDemo(db);
     res.json({ ok: true });
   });
 
-  app.get("/api/customers", (_req, res) => {
+  app.get("/api/customers", (req, res) => {
+    const { store } = provider.get(req);
     res.json(store.customers().sort((a, b) => b.balance_paise - a.balance_paise));
   });
 
   app.get("/api/customers/:id", (req, res) => {
+    const { store, flow } = provider.get(req);
     const c = store.customer(Number(req.params.id));
     if (!c) return res.status(404).json({ error: "not found" });
     const r = flow.buildReminder(c);
@@ -107,6 +118,7 @@ export function createApp(db: DB, config: AppConfig = readConfig(), llm: LlmPars
   });
 
   app.patch("/api/customers/:id", (req, res) => {
+    const { store, flow } = provider.get(req);
     const id = Number(req.params.id);
     if (!store.customer(id)) return res.status(404).json({ error: "not found" });
     const step = flow.setPhone(id, String(req.body?.phone ?? ""));
@@ -116,6 +128,7 @@ export function createApp(db: DB, config: AppConfig = readConfig(), llm: LlmPars
 
   // Voice (or typed) command, or an answer to a pending question.
   app.post("/api/command", async (req, res, next) => {
+    const { flow } = provider.get(req);
     try {
       const b = req.body ?? {};
       const step = await flow.handle({
@@ -136,19 +149,22 @@ export function createApp(db: DB, config: AppConfig = readConfig(), llm: LlmPars
   });
 
   app.post("/api/entries/:id/undo", (req, res) => {
+    const { flow } = provider.get(req);
     res.json(flow.undo(Number(req.params.id)));
   });
 
   app.get("/api/payments/samples", (_req, res) => res.json(SAMPLE_SMS));
-  app.get("/api/payments/recent", (_req, res) => res.json(store.recentPayments(10)));
-  app.post("/api/payments/sms", (req, res) => res.json(payments.check(String(req.body?.text ?? ""))));
+  app.get("/api/payments/recent", (req, res) => res.json(provider.get(req).store.recentPayments(10)));
+  app.post("/api/payments/sms", (req, res) => res.json(provider.get(req).payments.check(String(req.body?.text ?? ""))));
   app.post("/api/payments/confirm", (req, res) => {
+    const { payments } = provider.get(req);
     const b = req.body ?? {};
     const r = payments.confirm({ customer_id: Number(b.customer_id), amount: Number(b.amount), payer: b.payer ?? null, vpa: b.vpa ?? null, utr: b.utr ?? null });
     res.status(r.ok ? 200 : 409).json(r);
   });
 
   app.post("/api/reminders", (req, res) => {
+    const { flow } = provider.get(req);
     res.json(flow.sendReminder(Number(req.body?.customer_id)));
   });
 
@@ -179,6 +195,7 @@ export function createApp(db: DB, config: AppConfig = readConfig(), llm: LlmPars
 
   // Rule parser only (debug / text box).
   app.post("/api/parse", (req, res) => {
+    const { store } = provider.get(req);
     if (!llmLimit.allow(req.ip ?? "?")) return res.status(429).json({ error: "rate limited" });
     const text = String(req.body?.text ?? "");
     const names = store.customers().flatMap((c) => [c.name, ...c.aliases]);
@@ -187,17 +204,20 @@ export function createApp(db: DB, config: AppConfig = readConfig(), llm: LlmPars
 
   // Closing-time summary. `since` = the client's local midnight (ISO).
   app.get("/api/summary", (req, res) => {
+    const { flow } = provider.get(req);
     res.json(flow.summary(typeof req.query.since === "string" ? req.query.since : null));
   });
 
   // Bulk reminders (same as saying "sabko reminder bhejo"). Optional `min` rupees.
   app.post("/api/reminders/all", (req, res) => {
+    const { flow } = provider.get(req);
     const min = Number(req.body?.min);
     res.json(flow.remindAll(Number.isFinite(min) && min > 0 ? min : null));
   });
 
   // Activity since a UTC timestamp (the client sends its local midnight).
   app.get("/api/activity", (req, res) => {
+    const { store } = provider.get(req);
     const since = typeof req.query.since === "string" ? req.query.since : new Date(Date.now() - 86_400_000).toISOString();
     const sinceSql = new Date(since).toISOString().replace("T", " ").slice(0, 19);
     res.json(store.activitySince(sinceSql));
@@ -215,5 +235,5 @@ export function createApp(db: DB, config: AppConfig = readConfig(), llm: LlmPars
     res.status(err.name === "ZodError" ? 400 : 500).json({ error: err.name === "ZodError" ? "bad request" : "server error" });
   });
 
-  return { app, store };
+  return { app, provider };
 }

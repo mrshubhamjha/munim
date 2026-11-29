@@ -106,7 +106,7 @@ export function Settings({ state, refresh }: { state: AppState; refresh: () => P
   };
 
   const reset = async () => {
-    if (!confirm("Saari entries hata kar demo data wapas laayein?")) return;
+    if (!confirm(state.private_demo ? "Aapki demo copy ki saari entries hata kar shuru se laayein? (Doosron ka data nahi badlega.)" : "Saari entries hata kar demo data wapas laayein?")) return;
     await api.post("/api/reset");
     await refresh();
     setMsg("Demo data reset ho gaya");

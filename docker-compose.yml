@@ -12,6 +12,7 @@ services:
       LLM_MODEL: ${LLM_MODEL:-claude-haiku-5-5}
       RATE_LIMIT_PER_MINUTE: ${RATE_LIMIT_PER_MINUTE:-20}
       RATE_LIMIT_PER_DAY: ${RATE_LIMIT_PER_DAY:-1000}
+      DEMO_MODE: ${DEMO_MODE:-}
     volumes: ["munim-data:/app/data"]
 volumes:
   munim-data:

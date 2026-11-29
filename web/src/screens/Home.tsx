@@ -63,6 +63,7 @@ export function Home({ state, refresh }: { state: AppState; refresh: () => Promi
           <div className="amount">{rupees(state.totals.total_paise)}</div>
           <div className="sub">{state.totals.customers_with_due} logon par · {state.totals.customer_count} customers</div>
         </div>
+        {state.private_demo && <div className="small muted demo-note">🔒 Yeh aapki apni demo copy hai. Jo bhi entry karein, sirf aapko dikhegi. (Your private demo copy.)</div>}
         <div className="badges">
           <span className={`badge ${badge.on ? "on" : ""}`}><span className="dot" />{badge.text}</span>
           <span className={`badge ${voice.on ? "on" : ""}`}><span className="dot" />{voice.text}</span>

@@ -272,3 +272,4 @@ textarea.input { min-height: 110px; resize: vertical; font-size: 16px; }
 .closing-card { padding: 14px; border-radius: 16px; margin-bottom: 12px; border: 1px solid var(--border); background: var(--surface); display: grid; gap: 8px; }
 .closing-head { display: flex; justify-content: space-between; align-items: center; font-weight: 700; }
 .closing-reply { font-size: 0.95em; }
+.demo-note { margin: 8px 2px 0; }

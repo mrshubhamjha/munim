@@ -70,7 +70,7 @@ async function startServer(port, env) {
   if (!(await portFree(port))) throw new Error(`port ${port} is busy (a leftover server?)`);
   const db = path.join(os.tmpdir(), `munim-ui-${port}-${Date.now()}.db`);
   // Empty values block the server's .env loader, so test runs never use real keys.
-  const noKeys = { WISPR_API_KEY: "", SARVAM_API_KEY: "", LLM_API_KEY: "", SARVAM_SPEAKER: "" };
+  const noKeys = { WISPR_API_KEY: "", SARVAM_API_KEY: "", LLM_API_KEY: "", SARVAM_SPEAKER: "", DEMO_MODE: "" };
   const p = spawn(process.execPath, ["server/dist/index.js"], { env: { ...process.env, ...noKeys, PORT: String(port), DB_PATH: db, ...env }, stdio: "pipe" });
   children.add(p);
   p.on("exit", () => children.delete(p));
@@ -367,6 +367,32 @@ if (MIC_WAV) {
   await ctx.close();
   await mb.close();
   sarvamMock.close();
+  server.kill();
+}
+
+/* ================= Run D: public-link mode, a private demo per visitor ================= */
+{
+  const server = await startServer(3104, { DEMO_MODE: "per_visitor" });
+  const base = "http://localhost:3104";
+  const judgeA = await browser.newContext({ ...phone });
+  const judgeB = await browser.newContext({ ...phone });
+  const a = await judgeA.newPage();
+  const b = await judgeB.newPage();
+  await a.goto(base); await b.goto(base);
+  await a.locator(".total-card .amount").waitFor();
+  check("private demo note shown", await a.locator(".demo-note").isVisible());
+  const r = await typeCommand(a, "Ramesh ne 120 ka saaman liya, udhaar");
+  await a.getByText("₹1,890").first().waitFor({ timeout: 5000 }).catch(() => {});
+  const aTotal = await a.locator(".total-card .amount").innerText();
+  await b.reload();
+  await b.locator(".total-card .amount").waitFor();
+  const bTotal = await b.locator(".total-card .amount").innerText();
+  check("judge A's entry stays in A's copy", aTotal === "₹1,890" && bTotal === "₹1,770", `A ${aTotal} · B ${bTotal} · ${r}`);
+  await a.reload();
+  await a.locator(".total-card .amount").waitFor();
+  check("judge A's copy survives a reload", (await a.locator(".total-card .amount").innerText()) === "₹1,890");
+  await shot(a, "20-private-demo");
+  await judgeA.close(); await judgeB.close();
   server.kill();
 }
 

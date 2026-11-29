@@ -15,6 +15,8 @@ export interface AppState {
   shop: Shop;
   totals: { total_paise: number; customers_with_due: number; customer_count: number };
   keys: { wispr: boolean; llm: boolean; tts: boolean };
+  /** True on the public link: this visitor has a private copy of the demo shop. */
+  private_demo?: boolean;
 }
 
 async function req<T>(method: string, url: string, body?: unknown): Promise<T> {
