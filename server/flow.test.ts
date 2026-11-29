@@ -275,3 +275,34 @@ describe("daily summary", () => {
     expect(t).toMatch(/^\d{4}-\d\d-\d\d 18:30:00$/);
   });
 });
+
+describe("phone numbers by voice", () => {
+  const phone = (name: string) => store.customers().find((c) => c.name === name)!.phone;
+  it("'Ramesh ka phone number change kijiye' asks, then saves the spoken number", async () => {
+    const s1 = await say("Ramesh ka phone number change kijiye");
+    const qq = q(s1);
+    expect(qq.reply).toBe("Ramesh ka naya number boliye.");
+    const s2 = await say("9811122233", qq.draft);
+    expect(s2).toMatchObject({ type: "answer", reply: "Ramesh ka number 98111 22233 save kar diya." });
+    expect(phone("Ramesh")).toBe("9811122233");
+  });
+  it("saves a number said in the same sentence", async () => {
+    const s = await say("Pinky ka number 98111 44455 hai");
+    expect(s.reply).toBe("Pinky ka number 98111 44455 save kar diya.");
+    expect(phone("Pinky")).toBe("9811144455");
+  });
+  it("reads a number back, or asks for it when there is none", async () => {
+    expect((await say("Ramesh ka number kya hai?")).reply).toBe("Ramesh ka number 98000 00001 hai.");
+    const s = await say("Pinky ka number kya hai?");
+    expect(q(s).reply).toBe("Pinky ka number abhi nahi hai. Number boliye.");
+  });
+  it("re-asks on an invalid number and never sends a reminder", async () => {
+    const qq = q(await say("Ramesh ka number badlo"));
+    const again = q(await say("12345", qq.draft));
+    expect(again.reply).toBe("Samjha nahi. Ramesh ka naya number boliye.");
+    expect((store.db.prepare("SELECT COUNT(*) AS n FROM reminders").get() as { n: number }).n).toBe(0);
+  });
+  it("an unknown customer is reported", async () => {
+    expect((await say("Mahesh ka number badlo")).reply).toBe("Mahesh naam ka koi customer nahi mila.");
+  });
+});

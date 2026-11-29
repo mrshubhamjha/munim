@@ -88,6 +88,7 @@ export function romanToDevanagari(word: string): string {
 /** Convert a Roman Hindi/Marathi reply to Devanagari for a Hindi/Marathi voice. */
 export function toDevanagariSpeech(text: string): string {
   return text
+    .replace(/\b(\d{5}) (\d{5})\b/g, (_, a: string, b: string) => `${a.split("").join(" ")}, ${b.split("").join(" ")}`) // phone: digit by digit
     .replace(/(\d),(?=\d)/g, "$1") // "1,770" → "1770" so it isn't read as "comma"
     .replace(/[A-Za-z]+/g, (word) => WORDS[word.toLowerCase()] ?? romanToDevanagari(word));
 }

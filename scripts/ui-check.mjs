@@ -259,6 +259,13 @@ const phone = { viewport: { width: 412, height: 915 }, deviceScaleFactor: 2, isM
   const exp = await page.request.get(`${base}/api/export/customers.csv`);
   check("customer export downloads as CSV", exp.ok() && (exp.headers()["content-disposition"] ?? "").includes("munim-customers.csv"));
 
+  // Phone number by voice: ask, then answer with the number.
+  await page.goto(`${base}/#/`);
+  r = await typeCommand(page, "Ramesh ka phone number change kijiye");
+  check("phone change asks for the new number", r === "Ramesh ka naya number boliye.", r);
+  r = await typeCommand(page, "98111 22233");
+  check("spoken number saved", r === "Ramesh ka number 98111 22233 save kar diya.", r);
+
   // Wispr Flow's app dictates a whole sentence into the text box: Munim sends it by itself.
   await page.goto(`${base}/#/`);
   if (!(await page.locator(".type-form input").isVisible().catch(() => false))) await page.getByRole("button", { name: /Type karein/ }).click();

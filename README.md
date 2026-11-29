@@ -112,6 +112,8 @@ Settings → **Jawab ki awaaz** lets you switch between Sarvam and the browser v
 | Ramesh ka kitna baaki hai? | Speaks the balance |
 | Total kitna udhaar hai? | Speaks the shop total |
 | Ramesh ko reminder bhejo | Opens WhatsApp with the amount and a UPI link |
+| Ramesh ka phone number change kijiye | Asks for the new number and saves it |
+| Pinky ka number 98111 44455 hai / Ramesh ka number kya hai? | Saves it straight away / reads it back digit by digit |
 | Sabko reminder bhejo | WhatsApp button for everyone who owes |
 | Jinka 500 se zyada baaki hai unko reminder bhejo | Only those owing more than ₹500 |
 | Aaj ka hisaab batao / Aaj kitna hua? | Speaks today's summary |

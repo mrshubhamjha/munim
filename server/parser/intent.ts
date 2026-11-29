@@ -1,10 +1,10 @@
 import { key, tokenize } from "./normalize";
-import { findNumbers, pickAmount, SMALL_NUMBERS } from "./numbers";
+import { findNumbers, pickAmount, parsePhone, SMALL_NUMBERS } from "./numbers";
 import { TITLES, nameScore } from "./names";
 
 export const INTENTS = [
   "add_credit", "record_payment", "ask_balance", "ask_total", "send_reminder",
-  "remind_all", "ask_summary", "correction", "undo", "confirm_yes", "confirm_no", "unknown",
+  "remind_all", "ask_summary", "set_phone", "correction", "undo", "confirm_yes", "confirm_no", "unknown",
 ] as const;
 export type IntentName = (typeof INTENTS)[number];
 
@@ -33,6 +33,8 @@ const KW = {
   messageWords: ["message", "msg", "sms", "whatsapp", "text"],
   sendVerbs: ["bhejo", "bhej", "bhejiye", "bhejie", "bhejna", "bhejdo", "bhejdijiye", "pathva", "pathav", "pathvaa", "send", "karo"],
   reminderStrong: ["reminder", "remind", "yaad", "aathvan", "athvan", "pathva", "whatsapp"],
+  // phone number: "Ramesh ka number badlo", "Ramesh ka phone 98… hai", "Ramesh ka number kya hai?"
+  phoneWords: ["number", "nambar", "numbar", "nambr", "phone", "fone", "mobile", "mobail", "contact"],
   // "everyone": bulk reminders ("sabko reminder bhejo", "sagalyana aathvan pathva")
   everyone: ["sabko", "sabhi", "sabhiko", "sab", "sabka", "sabke", "saare", "sare", "saaron", "sagle", "sagalyana", "saglyanna", "saglyana", "sarvanna", "everyone", "everybody", "all", "jinka", "jinke", "jitne", "unko", "unhe"],
   // "today / day": daily summary ("aaj ka hisaab", "din ka summary", "aajcha hisheb")
@@ -203,6 +205,14 @@ export function parseCommand(text: string, knownNames: string[] = []): Intent {
     amount_alternatives: amt.alternatives,
     note,
   };
+
+  // --- phone number: change, add or ask. The number (if said) is read again by the flow.
+  // "WhatsApp number" talk with a send verb stays a reminder ("Ramesh ko WhatsApp par message bhejo").
+  const phoneWord = has(keys, KW.phoneWords).length > 0;
+  const saidPhone = parsePhone(text);
+  if (phoneWord && nm.name && (saidPhone || has(keys, KW.reminderStrong).length === 0)) {
+    return { ...base, intent: "set_phone", amount: null, amount_alternatives: [], note: saidPhone, confidence: 0.92 };
+  }
 
   // --- bulk reminder: "Sabko reminder bhejo", "Jinka 500 se zyada baaki hai unko reminder bhejo"
   // The amount, if any, is the minimum due to include.

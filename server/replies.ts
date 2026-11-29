@@ -69,6 +69,10 @@ export const R = {
   smsMatch: (l: Lang, name: string, amount: number) => ({ hi: `${name} ka ${inr(amount)} aaya, udhaar clear karein?`, mr: `${name} yanche ${inr(amount)} aale, udhaar clear karayche ka?`, en: `${inr(amount)} received from ${name}. Clear the due?` })[l],
   smsWho: (l: Lang, amount: number) => ({ hi: `Yeh ${inr(amount)} kiska hai?`, mr: `He ${inr(amount)} konache aahet?`, en: `Whose payment is this ${inr(amount)}?` })[l],
   smsUnreadable: (l: Lang) => ({ hi: "Is SMS mein amount nahi mila.", mr: "Ya SMS madhe amount sapadli nahi.", en: "Couldn't find an amount in this SMS." })[l],
+  askNewPhone: (l: Lang, name: string) => ({ hi: `${name} ka naya number boliye.`, mr: `${name} yancha navin number sanga.`, en: `Say ${name}’s new number.` })[l],
+  phoneSetTo: (l: Lang, name: string, phone: string) => ({ hi: `${name} ka number ${spacedPhone(phone)} save kar diya.`, mr: `${name} yancha number ${spacedPhone(phone)} save kela.`, en: `Saved ${name}’s number as ${spacedPhone(phone)}.` })[l],
+  phoneIs: (l: Lang, name: string, phone: string) => ({ hi: `${name} ka number ${spacedPhone(phone)} hai.`, mr: `${name} yancha number ${spacedPhone(phone)} aahe.`, en: `${name}’s number is ${spacedPhone(phone)}.` })[l],
+  phoneNoneYet: (l: Lang, name: string) => ({ hi: `${name} ka number abhi nahi hai. Number boliye.`, mr: `${name} yancha number ajun nahi. Number sanga.`, en: `No number for ${name} yet. Say the number.` })[l],
   bulkReminder: (l: Lang, n: number, total: number, missing: string[]) => {
     const head = {
       hi: `${n} logon ko reminder, kul ${inr(total)} rupaye. Har naam par WhatsApp dabaiye.`,
@@ -115,6 +119,11 @@ export function reminderMessage(lang: Lang, name: string, shop: string, amount: 
     mr: `Namaskar ${name}, ${shop} madhye tumche ₹${inr(amount)} udhaar baaki aahe. Krupaya ya link ne UPI payment kara: ${upi} Dhanyavaad!`,
     en: `Hello ${name}, ₹${inr(amount)} is due at ${shop}. Please pay by UPI using this link: ${upi} Thank you!`,
   }[lang];
+}
+
+/** 9811122233 → "98111 22233", easier to read and to hear. */
+export function spacedPhone(p: string): string {
+  return p.length === 10 ? `${p.slice(0, 5)} ${p.slice(5)}` : p;
 }
 
 export function upiLink(upiId: string, shopName: string, amount: number, customerId: number): string {

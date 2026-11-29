@@ -121,3 +121,17 @@ describe("bulk reminders and daily summary", () => {
     it(text, () => expect(p(text)).toMatchObject(want));
   }
 });
+
+describe("phone numbers by voice", () => {
+  const cases: Array<[string, Partial<ReturnType<typeof parseCommand>>]> = [
+    ["Ramesh ka phone number change kijiye", { intent: "set_phone", customer_name: "Ramesh", note: null, amount: null }],
+    ["Ramesh ka number 98111 22233 hai", { intent: "set_phone", customer_name: "Ramesh", note: "9811122233", amount: null }],
+    ["Pinky ka mobile number nau aath ek ek ek do do do teen teen hai", { intent: "set_phone", customer_name: "Pinky", note: "9811122233" }],
+    ["रमेश का फोन नंबर बदलो", { intent: "set_phone", customer_name: "Ramesh" }],
+    ["Ramesh ka number kya hai?", { intent: "set_phone", customer_name: "Ramesh", note: null }],
+    ["Sunita didi cha number badla", { intent: "set_phone", customer_name: "Sunita Didi" }],
+    ["Ramesh ko whatsapp par reminder bhejiye", { intent: "send_reminder", customer_name: "Ramesh" }],
+    ["Ramesh ne 120 udhaar liya", { intent: "add_credit", amount: 120 }],
+  ];
+  for (const [text, want] of cases) it(text, () => expect(p(text)).toMatchObject(want));
+});

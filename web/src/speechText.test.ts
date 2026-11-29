@@ -17,3 +17,10 @@ describe("speech text for Hindi/Marathi voices", () => {
     expect(["Naresh", "Kavita", "Anil", "Deepak"].map(romanToDevanagari)).toEqual(["नरेश", "कविता", "अनिल", "दीपक"]);
   });
 });
+
+describe("phone numbers in speech", () => {
+  it("are read digit by digit", async () => {
+    const { toDevanagariSpeech } = await import("./speechText");
+    expect(toDevanagariSpeech("Ramesh ka number 98111 22233 hai.")).toContain("9 8 1 1 1, 2 2 2 3 3");
+  });
+});

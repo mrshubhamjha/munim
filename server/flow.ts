@@ -13,7 +13,7 @@ export const PendingSchema = z.enum(["amount_choice", "amount_value", "customer_
 export type Pending = z.infer<typeof PendingSchema>;
 
 export const DraftSchema = z.object({
-  intent: z.enum(["add_credit", "record_payment", "ask_balance", "send_reminder"]),
+  intent: z.enum(["add_credit", "record_payment", "ask_balance", "send_reminder", "set_phone"]),
   transcript: z.string(),
   voice_command_id: z.number().nullable(),
   customer_id: z.number().nullable(),
@@ -194,7 +194,7 @@ export class Flow {
         if (draft.intent === "add_credit" || draft.intent === "record_payment") opts.push({ label: R.options.newCustomer(l), value: "new", sub: draft.customer_name });
         return this.ask(draft, "customer_choice", R.askCustomerChoice(l, d.options.map((o) => o.customer.name)), opts, true);
       } else {
-        if (draft.intent === "ask_balance" || draft.intent === "send_reminder") {
+        if (draft.intent === "ask_balance" || draft.intent === "send_reminder" || draft.intent === "set_phone") {
           return { type: "info", reply: R.notFound(l, draft.customer_name) };
         }
         return this.ask(draft, "new_customer", R.askNewCustomer(l, draft.customer_name), [
@@ -208,6 +208,7 @@ export class Flow {
       return { type: "answer", reply: R.balance(l, customer.name, customer.balance_paise / 100), customer };
     }
     if (draft.intent === "send_reminder") return this.reminder(customer, draft);
+    if (draft.intent === "set_phone") return this.phone(customer, draft);
 
     // 2. Amount
     if (draft.amount == null) return this.ask(draft, "amount_value", R.askHowMuch(l), []);
@@ -278,6 +279,28 @@ export class Flow {
     const r = this.buildReminder(customer);
     this.store.addReminder({ customer_id: customer.id, amount_paise: customer.balance_paise, message: r.message, wa_link: r.wa_link, upi_link: r.upi_link });
     return { type: "reminder", reply: R.reminder(l, customer.name), customer, ...r };
+  }
+
+  /** "Ramesh ka number badlo / 98… hai / kya hai?" */
+  private phone(customer: Customer, draft: Draft): Step {
+    const l = this.lang();
+    const said = draft.note && /^[6-9]\d{9}$/.test(draft.note) ? draft.note : parsePhone(draft.transcript);
+    if (said) {
+      this.store.setPhone(customer.id, said);
+      return { type: "answer", reply: R.phoneSetTo(l, customer.name, said), customer: this.store.customer(customer.id)! };
+    }
+    const keys = tokenize(draft.transcript).map(key);
+    const asking = ["kya", "kaunsa", "konsa", "kaun", "batao", "bata", "bataiye", "kiti", "what", "kay", "sanga"].map(key).some((k) => keys.includes(k));
+    const changing = ["change", "badlo", "badal", "badalna", "badliye", "update", "naya", "navin", "new", "save", "add", "jodo", "likho", "daalo", "dalo", "set"].map(key).some((k) => keys.includes(k));
+    if (asking && !changing) {
+      if (customer.phone) return { type: "answer", reply: R.phoneIs(l, customer.name, customer.phone), customer };
+      draft.customer_id = customer.id;
+      draft.customer_name = customer.name;
+      return this.ask(draft, "phone", R.phoneNoneYet(l, customer.name), [{ label: R.options.skip(l).split(" ")[0], value: "skip" }]);
+    }
+    draft.customer_id = customer.id;
+    draft.customer_name = customer.name;
+    return this.ask(draft, "phone", R.askNewPhone(l, customer.name), [{ label: R.options.no(l), value: "skip" }]);
   }
 
   buildReminder(customer: Customer): { message: string; wa_link: string; upi_link: string } {
@@ -454,6 +477,7 @@ export class Flow {
         if (phone && draft.customer_id) {
           this.store.setPhone(draft.customer_id, phone);
           const c = this.store.customer(draft.customer_id)!;
+          if (draft.intent === "set_phone") return { type: "answer", reply: R.phoneSetTo(this.lang(), c.name, phone), customer: c };
           const step = this.reminder(c);
           return { ...step, reply: `${R.phoneSaved(this.lang())} ${step.reply}` } as Step;
         }
@@ -522,6 +546,7 @@ export class Flow {
   private advanceFrom(draft: Draft, pending: Pending | null): Step {
     if (pending === "phone" && draft.customer_id) {
       const c = this.store.customer(draft.customer_id)!;
+      if (draft.intent === "set_phone") return this.ask(draft, "phone", R.askNewPhone(this.lang(), c.name), [{ label: R.options.no(this.lang()), value: "skip" }]);
       return this.reminder(c, draft);
     }
     if (pending === "transcript") {
