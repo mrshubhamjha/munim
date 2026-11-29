@@ -14,6 +14,7 @@ export const PendingSchema = z.enum(["amount_choice", "amount_value", "customer_
 export const BillSchema = z.object({
   items: z.array(z.object({ name: z.string(), qty_text: z.string().nullable(), qty: z.number().nullable(), unit: z.string().nullable(), amount: z.number() })).max(50),
   total: z.number(),
+  stated_total: z.number().nullable().optional(),
   upi_link: z.string(),
   wa_link: z.string(),
   message: z.string(),
@@ -147,7 +148,7 @@ export class Flow {
     const bill = parseBill(text, [...names, ...(parsed.customer_name ? [parsed.customer_name] : [])]);
     if (looksLikeBill(bill)) {
       const id = this.log(text, input, "make_bill", 0.9);
-      return this.makeBill(text, parsed.customer_name, bill.items, id);
+      return this.makeBill(text, parsed.customer_name, bill.items, id, bill.stated_total);
     }
 
     const words = tokenize(text).length;
@@ -323,7 +324,7 @@ export class Flow {
   }
 
   /** Build a bill from spoken items, with a UPI link (QR) for the exact total. */
-  private makeBill(text: string, spokenName: string | null, items: BillItem[], vcId: number | null): Step {
+  private makeBill(text: string, spokenName: string | null, items: BillItem[], vcId: number | null, statedTotal: number | null = null): Step {
     const customers = this.store.customers();
     let customer: Customer | undefined;
     if (spokenName) {
@@ -342,7 +343,7 @@ export class Flow {
     draft.customer_name = name;
     draft.amount = total;
     draft.note = items.map((i) => `${i.qty_text ? `${i.qty_text} ` : ""}${i.name}`).join(", ").slice(0, 120);
-    draft.bill = { items, total, upi_link: upi, wa_link: customer?.phone ? waLink(customer.phone, message) : "", message };
+    draft.bill = { items, total, stated_total: statedTotal, upi_link: upi, wa_link: customer?.phone ? waLink(customer.phone, message) : "", message };
     return this.billStep(draft);
   }
 
@@ -355,7 +356,9 @@ export class Flow {
       ...(canCredit ? [{ label: l === "en" ? "Add to credit" : l === "mr" ? "Udhaar liha" : "Udhaar mein likho", value: "credit" }] : []),
       { label: l === "en" ? "Paid" : l === "mr" ? "Paise milale" : "Paise mil gaye", value: "paid" },
     ];
-    return { type: "bill", reply: R.bill(l, draft.customer_name, bill.items, bill.total, canCredit), bill, customer_name: draft.customer_name, options, draft };
+    let reply = R.bill(l, draft.customer_name, bill.items, bill.total, canCredit);
+    if (bill.stated_total != null && Math.abs(bill.stated_total - bill.total) >= 0.01) reply = `${R.billTotalDiffers(l, bill.stated_total, bill.total)} ${reply}`;
+    return { type: "bill", reply, bill, customer_name: draft.customer_name, options, draft };
   }
 
   private billCredit(draft: Draft): Step {

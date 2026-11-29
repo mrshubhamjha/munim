@@ -392,3 +392,22 @@ describe("pay-page links in messages", () => {
     expect(s.message).toContain("upi://pay?");
   });
 });
+
+describe("voice bill: spoken totals", () => {
+  it("'unka saaman ka cost 70 rupya hua' is the total, not a third item", async () => {
+    const s = await say("Pinky ko aadha kilo tamatar 30 rupaye, aadha kilo aloo 40 rupaye, unka saaman ka cost 70 rupya hua, bill banao");
+    if (s.type !== "bill") throw new Error(s.type);
+    expect(s.bill.items.map((i) => i.name)).toEqual(["Tamatar", "Aloo"]);
+    expect(s.bill.total).toBe(70);
+    expect(s.reply.startsWith("Pinky ka bill:")).toBe(true);
+  });
+  it("a spoken total that doesn't match is pointed out; the items' sum is used", async () => {
+    const s = await say("Ramesh ko adha kilo kanda 30 rupaye ek kilo tamatar 50 rupaye total 90 rupaye bill banao");
+    if (s.type !== "bill") throw new Error(s.type);
+    expect(s.bill.total).toBe(80);
+    expect(s.reply.startsWith("Aapne kul 90 bola, par items ka jod 80 hai. Ramesh ka bill:")).toBe(true);
+  });
+  it("'dil banao' (misheard) still makes a bill", async () => {
+    expect((await say("Ramesh ko adha kilo kanda 30 rupaye dil banao")).type).toBe("bill");
+  });
+});

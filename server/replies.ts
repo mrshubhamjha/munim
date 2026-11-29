@@ -78,6 +78,7 @@ export const R = {
     }[l];
   },
   notAnAmount: (l: Lang) => ({ hi: "Yeh phone number jaisa lagta hai, amount nahi. Kitne rupaye?", mr: "He phone number sarkha vatte, amount nahi. Kiti rupaye?", en: "That sounds like a phone number, not an amount. How many rupees?" })[l],
+  billTotalDiffers: (l: Lang, said: number, sum: number) => ({ hi: `Aapne kul ${inr(said)} bola, par items ka jod ${inr(sum)} hai.`, mr: `Tumhi ekun ${inr(said)} mhanalat, pan items cha jod ${inr(sum)} aahe.`, en: `You said ${inr(said)} in total, but the items add up to ${inr(sum)}.` })[l],
   billPaid: (l: Lang, total: number) => ({ hi: `${inr(total)} rupaye mil gaye. Dhanyavaad!`, mr: `${inr(total)} rupaye milale. Dhanyavaad!`, en: `${inr(total)} rupees received. Thank you!` })[l],
   askNewPhone: (l: Lang, name: string) => ({ hi: `${name} ka naya number boliye.`, mr: `${name} yancha navin number sanga.`, en: `Say ${name}’s new number.` })[l],
   phoneSetTo: (l: Lang, name: string, phone: string) => ({ hi: `${name} ka number ${spacedPhone(phone)} save kar diya.`, mr: `${name} yancha number ${spacedPhone(phone)} save kela.`, en: `Saved ${name}’s number as ${spacedPhone(phone)}.` })[l],

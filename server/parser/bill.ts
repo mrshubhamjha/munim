@@ -14,6 +14,8 @@ export interface BillItem {
 
 export interface ParsedBill {
   items: BillItem[];
+  /** A total the shopkeeper said out loud ("kul 80", "saaman ka cost 70 hua"), if any. */
+  stated_total: number | null;
   /** "bill", "raseed", "receipt"… was said. */
   bill_word: boolean;
 }
@@ -38,6 +40,9 @@ const QTY_WORDS: Record<string, number> = {};
 for (const [v, words] of [[0.5, ["adha", "aadha", "aadhaa", "adhaa", "half", "aada"]], [0.25, ["pav", "paav", "pao", "paau", "quarter"]], [0.75, ["paun", "pauna"]], [1.5, ["dedh", "derh"]], [2.5, ["dhai", "dhaai", "adhai"]]] as const) {
   for (const w of words) QTY_WORDS[key(w)] = v;
 }
+// Words that make a priced line a spoken total, not an item.
+const TOTAL_WORDS = set(["kul", "total", "cost", "milake", "milakar", "sab", "sabka", "jod", "ekun", "overall", "bill"]);
+const GENERIC = set(["saaman", "saman", "maal", "unka", "uska", "inka", "iska", "hua", "hue", "hui", "ho", "gaya", "sab", "cost", "total", "kul"]);
 const FILLER = set([
   "dia", "diya", "diye", "die", "diyaa", "liya", "liye", "lia", "lie", "le", "li", "gaya", "gayi", "gaye", "aur", "and", "plus", "ko", "ne", "ka", "ki", "ke",
   "aaj", "today", "abhi", "bana", "banao", "banaiye", "banado", "banana", "bnao", "dijiye", "dijie", "karo", "kar", "kariye", "kardo", "de", "dena", "dedo", "please", "plz",
@@ -60,7 +65,8 @@ function qtyValue(k: string): number | null {
 export function parseBill(text: string, nameWords: string[] = []): ParsedBill {
   const tokens = tokenize(text);
   const keys = tokens.map(key);
-  const bill_word = keys.some((k) => BILL.has(k));
+  // "dil banao" is a common mishearing of "bill banao".
+  const bill_word = keys.some((k, i) => BILL.has(k) || (k === key("dil") && /^ban/.test(keys[i + 1] ?? "")));
   const skipName = new Set(nameWords.flatMap((n) => tokenize(n)).map(key));
   const phrases = findNumbers(tokens);
 
@@ -77,6 +83,7 @@ export function parseBill(text: string, nameWords: string[] = []): ParsedBill {
   });
 
   const items: BillItem[] = [];
+  let stated_total: number | null = null;
   let from = 0;
   for (const p of prices) {
     const seg: number[] = [];
@@ -111,6 +118,15 @@ export function parseBill(text: string, nameWords: string[] = []): ParsedBill {
       qtyText = tokens[words[0]];
       used.add(words[0]);
     }
+    // A spoken total: total words, or only generic words ("unka saaman") with the amount of the items so far.
+    const segWords = seg.filter((i) => !FILLER.has(keys[i]) && !skipName.has(keys[i]) && !BILL.has(keys[i]) && !RUPEE.has(keys[i]));
+    const sumSoFar = Math.round(items.reduce((t, it) => t + it.amount, 0) * 100) / 100;
+    const hasTotalWord = seg.some((i) => TOTAL_WORDS.has(keys[i]) && !BILL.has(keys[i]));
+    const onlyGeneric = segWords.every((i) => GENERIC.has(keys[i]));
+    if (items.length > 0 && unit === null && qty === null && (hasTotalWord || (onlyGeneric && Math.abs(p.value - sumSoFar) < 0.01))) {
+      stated_total = Math.round(p.value * 100) / 100;
+      continue;
+    }
     const name = seg
       .filter((i) => !used.has(i) && !FILLER.has(keys[i]) && !skipName.has(keys[i]) && !BILL.has(keys[i]) && !RUPEE.has(keys[i]))
       .map((i) => tokens[i])
@@ -120,7 +136,7 @@ export function parseBill(text: string, nameWords: string[] = []): ParsedBill {
     const pretty = name.replace(/aa\b/g, "a").replace(/ii\b/g, "i"); // "kaandaa" → "kaanda"
     items.push({ name: pretty ? pretty[0].toUpperCase() + pretty.slice(1) : "Saaman", qty_text: qtyText, qty, unit, amount: Math.round(p.value * 100) / 100 });
   }
-  return { items, bill_word };
+  return { items, bill_word, stated_total };
 }
 
 /** Is this sentence a bill? "bill" said with at least one priced item, or two or more priced items. */
