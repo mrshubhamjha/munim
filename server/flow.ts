@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { parseCommand, parseAmount, parsePhone, matchCustomer, rankCustomers, pickAmount, tokenize, key, type Intent } from "./parser";
 import { R, reminderMessage, upiLink, waLink, type Lang } from "./replies";
-import type { Customer, EntryRow, Store } from "./store";
+import type { Customer, DaySummary, EntryRow, Store } from "./store";
 
 /* ------------------------------------------------------------------------ *
  * A Draft is the command being worked on. When Munim has to ask a question,
@@ -39,6 +39,8 @@ export type Step =
   | { type: "saved"; reply: string; entry: EntryRow; customer: Customer; created_customer: boolean }
   | { type: "answer"; reply: string; customer?: Customer; total_paise?: number; people?: number }
   | { type: "reminder"; reply: string; customer: Customer; wa_link: string; upi_link: string; message: string }
+  | { type: "bulk_reminder"; reply: string; items: BulkItem[]; missing: { id: number; name: string; balance_paise: number }[]; min_amount: number | null }
+  | { type: "summary"; reply: string; summary: DaySummary }
   | { type: "undone"; reply: string; entry: EntryRow }
   | { type: "corrected"; reply: string; entry: EntryRow }
   | { type: "question"; reply: string; options: Option[]; draft: Draft; big?: boolean }
@@ -46,7 +48,11 @@ export type Step =
   | { type: "unknown"; reply: string; transcript: string }
   | { type: "info"; reply: string };
 
+export interface BulkItem { customer_id: number; name: string; balance_paise: number; wa_link: string; message: string }
+
 export interface CommandInput {
+  /** Client's local midnight as an ISO timestamp, for "today" in the summary. */
+  day_start?: string | null;
   text: string;
   engine?: string;
   latency_ms?: number | null;
@@ -126,6 +132,10 @@ export class Flow {
         const t = this.store.totals();
         return { type: "answer", reply: R.total(l, t.total_paise / 100, t.customers_with_due), total_paise: t.total_paise, people: t.customers_with_due };
       }
+      case "remind_all":
+        return this.remindAll(parsed.amount);
+      case "ask_summary":
+        return this.summary(input.day_start ?? null);
       case "undo":
         return this.undoLast();
       case "correction":
@@ -276,6 +286,38 @@ export class Flow {
     const upi = upiLink(shop.upi_id || "", shop.name, amount, customer.id);
     const message = reminderMessage(customer.language, customer.name, shop.name, amount, upi);
     return { message, upi_link: upi, wa_link: customer.phone ? waLink(customer.phone, message) : "" };
+  }
+
+  /** Reminders for everyone who owes (optionally more than `min` rupees). One WhatsApp tap each. */
+  remindAll(min: number | null): Step {
+    const l = this.lang();
+    const due = this.store.customers()
+      .filter((c) => c.balance_paise > 0 && (min == null || c.balance_paise > min * 100))
+      .sort((a, b) => b.balance_paise - a.balance_paise);
+    if (due.length === 0) return { type: "info", reply: R.nobodyToRemind(l, min) };
+    const items: BulkItem[] = [];
+    const missing: { id: number; name: string; balance_paise: number }[] = [];
+    for (const c of due) {
+      if (!c.phone) { missing.push({ id: c.id, name: c.name, balance_paise: c.balance_paise }); continue; }
+      const r = this.buildReminder(c);
+      this.store.addReminder({ customer_id: c.id, amount_paise: c.balance_paise, message: r.message, wa_link: r.wa_link, upi_link: r.upi_link });
+      items.push({ customer_id: c.id, name: c.name, balance_paise: c.balance_paise, wa_link: r.wa_link, message: r.message });
+    }
+    const total = items.reduce((s, i) => s + i.balance_paise, 0) / 100;
+    return { type: "bulk_reminder", reply: R.bulkReminder(l, items.length, total, missing.map((m) => m.name)), items, missing, min_amount: min };
+  }
+
+  /** Closing-time summary of today's entries. */
+  summary(dayStart: string | null): Step {
+    const s = this.store.daySummary(toSqlTime(dayStart));
+    const top = s.top_due[0];
+    const reply = R.summary(this.lang(), {
+      credit: s.credit_paise / 100, creditCount: s.credit_count,
+      payment: s.payment_paise / 100, paymentCount: s.payment_count,
+      total: s.total_paise / 100, people: s.customers_with_due,
+      top: top ? { name: top.name, balance: top.balance_paise / 100 } : null,
+    });
+    return { type: "summary", reply, summary: s };
   }
 
   sendReminder(customerId: number): Step {
@@ -522,4 +564,18 @@ export class Flow {
 
 function cap(s: string): string {
   return s.replace(/\b\p{L}/gu, (c) => c.toUpperCase());
+}
+
+/**
+ * ISO timestamp → SQLite "YYYY-MM-DD HH:MM:SS" (UTC). Without one, use
+ * midnight in India (UTC+5:30), since Munim's shops are Indian.
+ */
+export function toSqlTime(iso: string | null): string {
+  let d = iso ? new Date(iso) : null;
+  if (!d || Number.isNaN(d.getTime())) {
+    const ist = new Date(Date.now() + 330 * 60_000);
+    ist.setUTCHours(0, 0, 0, 0);
+    d = new Date(ist.getTime() - 330 * 60_000);
+  }
+  return d.toISOString().replace("T", " ").slice(0, 19);
 }

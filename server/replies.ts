@@ -69,6 +69,37 @@ export const R = {
   smsMatch: (l: Lang, name: string, amount: number) => ({ hi: `${name} ka ${inr(amount)} aaya, udhaar clear karein?`, mr: `${name} yanche ${inr(amount)} aale, udhaar clear karayche ka?`, en: `${inr(amount)} received from ${name}. Clear the due?` })[l],
   smsWho: (l: Lang, amount: number) => ({ hi: `Yeh ${inr(amount)} kiska hai?`, mr: `He ${inr(amount)} konache aahet?`, en: `Whose payment is this ${inr(amount)}?` })[l],
   smsUnreadable: (l: Lang) => ({ hi: "Is SMS mein amount nahi mila.", mr: "Ya SMS madhe amount sapadli nahi.", en: "Couldn't find an amount in this SMS." })[l],
+  bulkReminder: (l: Lang, n: number, total: number, missing: string[]) => {
+    const head = {
+      hi: `${n} logon ko reminder, kul ${inr(total)} rupaye. Har naam par WhatsApp dabaiye.`,
+      mr: `${n} lokanna reminder, ekun ${inr(total)} rupaye. Pratyek navavar WhatsApp dabaa.`,
+      en: `Reminders for ${n} ${n === 1 ? "person" : "people"}, ${inr(total)} rupees in all. Tap WhatsApp on each name.`,
+    }[l];
+    if (missing.length === 0) return head;
+    const list = missing.join(", ");
+    return `${head} ${{ hi: `${list} ka number nahi hai.`, mr: `${list} yancha number nahi.`, en: `No number for ${list}.` }[l]}`;
+  },
+  nobodyToRemind: (l: Lang, min: number | null) =>
+    min
+      ? { hi: `${inr(min)} se zyada kisi ka udhaar baaki nahi.`, mr: `${inr(min)} peksha jasta konachi baaki nahi.`, en: `Nobody owes more than ${inr(min)}.` }[l]
+      : { hi: "Kisi ka udhaar baaki nahi, reminder ki zaroorat nahi.", mr: "Konachi baaki nahi, reminder nako.", en: "Nobody owes anything, no reminders needed." }[l],
+  summary: (l: Lang, s: { credit: number; creditCount: number; payment: number; paymentCount: number; total: number; people: number; top: { name: string; balance: number } | null }) => {
+    const parts: string[] = [];
+    if (s.creditCount === 0 && s.paymentCount === 0) {
+      parts.push({ hi: "Aaj koi entry nahi hui.", mr: "Aaj kahi entry zali nahi.", en: "No entries today." }[l]);
+    } else {
+      const credit = s.creditCount > 0
+        ? { hi: `Aaj ${inr(s.credit)} rupaye udhaar gaye`, mr: `Aaj ${inr(s.credit)} rupaye udhaar gele`, en: `Today ${inr(s.credit)} rupees went on credit` }[l]
+        : { hi: "Aaj koi udhaar nahi gaya", mr: "Aaj kahi udhaar gela nahi", en: "No credit given today" }[l];
+      const back = s.paymentCount > 0
+        ? { hi: `${inr(s.payment)} rupaye wapas aaye.`, mr: `${inr(s.payment)} rupaye parat aale.`, en: `and ${inr(s.payment)} rupees came back.` }[l]
+        : { hi: "wapas kuch nahi aaya.", mr: "parat kahi aale nahi.", en: "and nothing came back." }[l];
+      parts.push(`${credit}, ${back}`);
+    }
+    parts.push({ hi: `Kul ${inr(s.total)} baaki, ${s.people} logon par.`, mr: `Ekun ${inr(s.total)} baaki, ${s.people} lokanvar.`, en: `${inr(s.total)} due in all from ${s.people} ${s.people === 1 ? "person" : "people"}.` }[l]);
+    if (s.top) parts.push({ hi: `Sabse zyada ${s.top.name} ke ${inr(s.top.balance)}.`, mr: `Sarvat jasta ${s.top.name} yanche ${inr(s.top.balance)}.`, en: `Most due: ${s.top.name}, ${inr(s.top.balance)}.` }[l]);
+    return parts.join(" ");
+  },
   options: {
     yes: (l: Lang) => ({ hi: "Haan", mr: "Ho", en: "Yes" })[l],
     no: (l: Lang) => ({ hi: "Nahi", mr: "Nahi", en: "No" })[l],

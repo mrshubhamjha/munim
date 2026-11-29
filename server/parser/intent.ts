@@ -4,7 +4,7 @@ import { TITLES, nameScore } from "./names";
 
 export const INTENTS = [
   "add_credit", "record_payment", "ask_balance", "ask_total", "send_reminder",
-  "correction", "undo", "confirm_yes", "confirm_no", "unknown",
+  "remind_all", "ask_summary", "correction", "undo", "confirm_yes", "confirm_no", "unknown",
 ] as const;
 export type IntentName = (typeof INTENTS)[number];
 
@@ -33,6 +33,11 @@ const KW = {
   messageWords: ["message", "msg", "sms", "whatsapp", "text"],
   sendVerbs: ["bhejo", "bhej", "bhejiye", "bhejie", "bhejna", "bhejdo", "bhejdijiye", "pathva", "pathav", "pathvaa", "send", "karo"],
   reminderStrong: ["reminder", "remind", "yaad", "aathvan", "athvan", "pathva", "whatsapp"],
+  // "everyone": bulk reminders ("sabko reminder bhejo", "sagalyana aathvan pathva")
+  everyone: ["sabko", "sabhi", "sabhiko", "sab", "sabka", "sabke", "saare", "sare", "saaron", "sagle", "sagalyana", "saglyanna", "saglyana", "sarvanna", "everyone", "everybody", "all", "jinka", "jinke", "jitne", "unko", "unhe"],
+  // "today / day": daily summary ("aaj ka hisaab", "din ka summary", "aajcha hisheb")
+  today: ["aaj", "aj", "aajka", "aajcha", "aajchi", "aajche", "today", "din", "divas", "divsacha", "todays"],
+  summary: ["summary", "hisaab", "hisab", "hisheb", "report", "kamai", "kamaai", "galla", "dhanda", "dhandha", "bikri", "collection", "kitna", "kitne", "kiti", "kaisa", "kasa", "kaise"],
   undo: ["galat", "cancel", "hata", "hatao", "hatado", "chuk", "chukla", "rad", "wrong", "undo", "mitao", "delete", "remove"],
   yes: ["haan", "ha", "haa", "han", "ho", "hoy", "theek", "thik", "barobar", "yes", "ok", "okay", "sahi", "chalega", "bilkul", "pakka", "haanji", "ji"],
   no: ["nahi", "nahin", "nai", "na", "nako", "no", "mat", "nope", "naa"],
@@ -44,6 +49,7 @@ const PHRASES = {
   payment: ["de diye", "de diya", "de gaya", "de gaye", "de gayi", "jama kiya", "jama kiye", "jama kar", "paise diye", "paise aaye", "paise mile"],
   reminder: ["reminder bhejo", "reminder bhej", "yaad dilao", "yaad dila", "reminder pathva", "aathvan kara", "send reminder", "send a reminder", "remind karo"],
   undo: ["hata do", "hata dijiye", "rad kara", "galat hai", "galat ho gaya", "cancel karo", "undo karo", "galti ho gayi", "chuk zali", "chuk jhali"],
+  summary: ["aaj ka hisaab", "aaj ka hisab", "din ka hisaab", "aaj ki report", "aaj ka summary", "aajcha hisheb", "today summary", "today's summary", "daily summary", "din bhar", "closing summary", "dukaan band"],
   total: ["total kitna", "kul kitna", "ekun kiti", "sab ka", "sabka kitna", "total udhaar", "kul udhaar", "how much total", "total balance"],
 };
 
@@ -180,6 +186,10 @@ export function parseCommand(text: string, knownNames: string[] = []): Intent {
   // "WhatsApp/message/SMS" + a send verb ("Ramesh ko message bhej do") is a reminder too.
   const messageAndSend = has(keys, KW.messageWords).length > 0 && has(keys, KW.sendVerbs).length > 0 && amt.amount === null ? 1 : 0;
   const reminder = has(keys, KW.reminderStrong).length + hasPhrase(joined, PHRASES.reminder).length + messageAndSend;
+  const everyone = has(keys, KW.everyone).length;
+  const today = has(keys, KW.today).length;
+  const summaryWord = has(keys, KW.summary).length;
+  const summaryPhrase = hasPhrase(joined, PHRASES.summary).length + (keys.includes(key("summary")) ? 1 : 0);
   const undo = has(keys, KW.undo).length + hasPhrase(joined, PHRASES.undo).length;
   const yes = has(keys, KW.yes).length;
   const no = has(keys, KW.no).length;
@@ -194,9 +204,20 @@ export function parseCommand(text: string, knownNames: string[] = []): Intent {
     note,
   };
 
+  // --- bulk reminder: "Sabko reminder bhejo", "Jinka 500 se zyada baaki hai unko reminder bhejo"
+  // The amount, if any, is the minimum due to include.
+  if (reminder > 0 && !nm.name && (everyone > 0 || amt.amount !== null)) {
+    return { ...empty, intent: "remind_all", amount: amt.amount, confidence: 0.9 };
+  }
+
   // --- reminder
   if (reminder > 0) {
     return { ...base, intent: "send_reminder", amount: null, amount_alternatives: [], note: null, confidence: nm.name ? 0.92 : 0.6 };
+  }
+
+  // --- daily summary: "Aaj ka hisaab batao", "Aaj kitna hua?", "Din ka summary"
+  if (!nm.name && amt.amount === null && (summaryPhrase > 0 || (today > 0 && summaryWord > 0)) && credit + payment <= 2) {
+    return { ...empty, intent: "ask_summary", confidence: 0.9 };
   }
 
   // --- questions: balance / total

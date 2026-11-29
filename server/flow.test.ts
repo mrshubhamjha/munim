@@ -217,3 +217,61 @@ describe("optional LLM fallback", () => {
     expect(calls).toBe(0);
   });
 });
+
+describe("bulk reminders", () => {
+  it("'Sabko reminder bhejo' gives a WhatsApp link per customer with a number, highest due first", async () => {
+    const s = await say("Sabko reminder bhejo");
+    expect(s.type).toBe("bulk_reminder");
+    if (s.type !== "bulk_reminder") return;
+    expect(s.items.map((i) => i.name)).toEqual(["Sunita didi", "Ramesh", "Rakesh"]);
+    expect(s.items.every((i) => i.wa_link.startsWith("https://wa.me/91"))).toBe(true);
+    expect(s.missing.map((m) => m.name)).toEqual(["Pinky"]);
+    expect(s.reply).toBe("3 logon ko reminder, kul 1,690 rupaye. Har naam par WhatsApp dabaiye. Pinky ka number nahi hai.");
+    const n = (store.db.prepare("SELECT COUNT(*) AS n FROM reminders").get() as { n: number }).n;
+    expect(n).toBe(3);
+  });
+  it("uses a minimum amount", async () => {
+    const s = await say("Jinka 300 se zyada baaki hai unko reminder bhejo");
+    if (s.type !== "bulk_reminder") throw new Error(s.type);
+    expect(s.items.map((i) => i.name)).toEqual(["Sunita didi", "Ramesh"]);
+    expect(s.min_amount).toBe(300);
+  });
+  it("says so when nobody qualifies", async () => {
+    const s = await say("Jinka 5000 se zyada baaki hai unko reminder bhejo");
+    expect(s).toMatchObject({ type: "info", reply: "5,000 se zyada kisi ka udhaar baaki nahi." });
+  });
+});
+
+describe("daily summary", () => {
+  it("with no entries today", async () => {
+    const s = await say("Aaj ka hisaab batao");
+    expect(s.type).toBe("summary");
+    expect(s.reply).toBe("Aaj koi entry nahi hui. Kul 1,770 baaki, 4 logon par. Sabse zyada Sunita didi ke 1,200.");
+  });
+  it("counts today's credit and payments, not seed data or undone entries", async () => {
+    await say("Ramesh ne 120 udhaar liya");
+    await say("Rakesh ne 50 de diye");
+    const x = await say("Pinky ne 30 udhaar liya");
+    if (x.type === "saved") flow.undo(x.entry.id);
+    const s = await say("Aaj kitna hua?");
+    if (s.type !== "summary") throw new Error(s.type);
+    expect(s.summary).toMatchObject({ credit_paise: 12000, credit_count: 1, payment_paise: 5000, payment_count: 1 });
+    expect(s.reply).toBe("Aaj 120 rupaye udhaar gaye, 50 rupaye wapas aaye. Kul 1,840 baaki, 4 logon par. Sabse zyada Sunita didi ke 1,200.");
+  });
+  it("says 'nothing came back' instead of 0", async () => {
+    await say("Ramesh ne 120 udhaar liya");
+    const s = await say("Aaj ka hisaab batao");
+    expect(s.reply.startsWith("Aaj 120 rupaye udhaar gaye, wapas kuch nahi aaya.")).toBe(true);
+  });
+  it("respects the client's day start", () => {
+    store.db.prepare("INSERT INTO entries (customer_id, type, amount_paise, source, created_at) VALUES (1,'credit',9900,'voice','2020-01-01 10:00:00')").run();
+    const s = flow.summary(new Date().toISOString().slice(0, 10) + "T00:00:00Z");
+    if (s.type !== "summary") throw new Error(s.type);
+    expect(s.summary.credit_count).toBe(0);
+  });
+  it("defaults to India midnight", async () => {
+    const { toSqlTime } = await import("./flow");
+    const t = toSqlTime(null);
+    expect(t).toMatch(/^\d{4}-\d\d-\d\d 18:30:00$/);
+  });
+});

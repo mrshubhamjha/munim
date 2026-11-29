@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import { api, type AppState } from "../api";
 import { go } from "../App";
 import { getAutoListen, isNative, setAutoListen } from "../native";
+import { DEFAULT_CLOSING, getClosingTime, setClosingTime } from "../closing";
+import { localMidnightIso } from "../format";
 import { getRate, getVoicePref, onVoicesChanged, pickVoice, rankVoices, serverSpeechText, serverTtsAvailable, setRate, setVoiceEngine, setVoicePref, speak, speechTextFor, usingServerVoice, type Lang } from "../voice";
 
 const SAMPLE: Record<Lang, string> = {
@@ -26,6 +28,29 @@ function HandsFree() {
         • Pixel: Settings → System → Gestures → Quick Tap → Open app → Munim.<br />
         “Kholte hi suno” on ho to in gestures se Munim khulte hi sunna shuru karega.
       </div>
+    </div>
+  );
+}
+
+function ClosingTime({ lang }: { lang: Lang }) {
+  const [t, setT] = useState(getClosingTime());
+  const update = (v: string) => { setT(v); setClosingTime(v); };
+  const hear = async () => {
+    const s = await api.get<{ reply: string }>(`/api/summary?since=${encodeURIComponent(localMidnightIso())}`);
+    speak(s.reply, lang);
+  };
+  return (
+    <div className="field">
+      <label htmlFor="closing">Dukaan band hone ka time (Closing summary)</label>
+      <div className="row">
+        <input id="closing" type="time" className="input" value={t} disabled={!t} onChange={(e) => update(e.target.value)} />
+        <div className="seg" role="group">
+          <button aria-pressed={!!t} onClick={() => update(t || DEFAULT_CLOSING)}>On</button>
+          <button aria-pressed={!t} onClick={() => update("")}>Off</button>
+        </div>
+      </div>
+      <div className="small muted">Is time ke baad app khula ho to Munim aaj ka hisaab bolega (din mein ek baar). Kabhi bhi “Aaj ka hisaab batao” boliye.</div>
+      <button className="btn" onClick={hear}>🔊 Abhi suniye</button>
     </div>
   );
 }
@@ -110,6 +135,7 @@ export function Settings({ state, refresh }: { state: AppState; refresh: () => P
           </div>
         </div>
         <VoiceSettings lang={lang} />
+        <ClosingTime lang={lang} />
         {isNative() && <HandsFree />}
         <div className="field">
           <label>Speech engine</label>

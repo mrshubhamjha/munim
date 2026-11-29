@@ -247,3 +247,28 @@ textarea.input { min-height: 110px; resize: vertical; font-size: 16px; }
 }
 .hf-btn.on { background: var(--payment); border-color: var(--payment); color: #fff; }
 .mic-help .row { align-items: center; flex-wrap: wrap; }
+
+/* ---- bulk reminders ---- */
+.bulk-list { display: grid; gap: 6px; margin-top: 10px; }
+.bulk-row { display: grid; grid-template-columns: 1fr auto auto; gap: 10px; align-items: center; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--border); background: var(--surface); color: inherit; text-decoration: none; font: inherit; text-align: left; cursor: pointer; }
+.bulk-name { font-weight: 600; }
+.bulk-amt { font-variant-numeric: tabular-nums; }
+.bulk-go { font-size: 0.85em; font-weight: 600; padding: 4px 10px; border-radius: 999px; background: #25d366; color: #fff; }
+.bulk-row.sent { opacity: 0.6; }
+.bulk-row.sent .bulk-go { background: transparent; color: inherit; border: 1px solid currentColor; }
+.bulk-row.missing .bulk-go { background: transparent; color: inherit; border: 1px dashed currentColor; }
+
+/* ---- daily summary ---- */
+.sum-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+.sum-cell { padding: 10px 12px; border-radius: 12px; border: 1px solid var(--border); }
+.sum-cell.wide { grid-column: 1 / -1; }
+.sum-label { font-size: 0.8em; opacity: 0.75; }
+.sum-val { font-size: 1.35em; font-weight: 700; font-variant-numeric: tabular-nums; }
+.sum-val.credit { color: var(--credit); }
+.sum-val.payment { color: var(--payment); }
+.sum-sub { font-size: 0.8em; opacity: 0.7; }
+.sum-top { margin-top: 10px; display: grid; gap: 4px; }
+.sum-row { display: flex; justify-content: space-between; padding: 8px 4px; border: 0; border-bottom: 1px solid var(--border); background: none; color: inherit; font: inherit; cursor: pointer; }
+.closing-card { padding: 14px; border-radius: 16px; margin-bottom: 12px; border: 1px solid var(--border); background: var(--surface); display: grid; gap: 8px; }
+.closing-head { display: flex; justify-content: space-between; align-items: center; font-weight: 700; }
+.closing-reply { font-size: 0.95em; }

@@ -95,3 +95,29 @@ describe("transliterate", () => {
     ["१२०", "120"],
   ])("%s → %s", (a, b) => expect(transliterate(a)).toBe(b));
 });
+
+describe("bulk reminders and daily summary", () => {
+  const cases: Array<[string, Partial<ReturnType<typeof parseCommand>>]> = [
+    ["Sabko reminder bhejo", { intent: "remind_all", amount: null }],
+    ["sab ko reminder bhej do", { intent: "remind_all", amount: null }],
+    ["Sabhi ko yaad dilao", { intent: "remind_all" }],
+    ["Jinka 500 se zyada baaki hai unko reminder bhejo", { intent: "remind_all", amount: 500 }],
+    ["सबको रिमाइंडर भेजो", { intent: "remind_all" }],
+    ["Sagalyana aathvan pathva", { intent: "remind_all" }],
+    ["Send a reminder to everyone", { intent: "remind_all" }],
+    ["Ramesh ko reminder bhejo", { intent: "send_reminder", customer_name: "Ramesh" }],
+    ["Aaj ka hisaab batao", { intent: "ask_summary" }],
+    ["Aaj kitna hua?", { intent: "ask_summary" }],
+    ["Aaj kitna udhaar gaya?", { intent: "ask_summary" }],
+    ["आज का हिसाब बताओ", { intent: "ask_summary" }],
+    ["Din ka summary", { intent: "ask_summary" }],
+    ["Aajcha hisheb sanga", { intent: "ask_summary" }],
+    ["Today's summary", { intent: "ask_summary" }],
+    ["Total kitna udhaar hai?", { intent: "ask_total" }],
+    ["Ramesh ka kitna baaki hai?", { intent: "ask_balance", customer_name: "Ramesh" }],
+    ["Aaj Ramesh ne 120 udhaar liya", { intent: "add_credit", customer_name: "Ramesh", amount: 120 }],
+  ];
+  for (const [text, want] of cases) {
+    it(text, () => expect(p(text)).toMatchObject(want));
+  }
+});

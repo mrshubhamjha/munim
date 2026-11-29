@@ -116,7 +116,7 @@ const phone = { viewport: { width: 412, height: 915 }, deviceScaleFactor: 2, isM
   check("home shows total ₹1,770", (await page.locator(".total-card .amount").innerText()).includes("1,770"));
   check("badge says Browser (Wispr key not set)", (await page.locator(".badge").nth(0).innerText()).includes("Browser (Wispr key not set)"));
   check("voice badge says Browser (Sarvam key not set)", (await page.locator(".badge").nth(1).innerText()).includes("Awaaz: Browser (Sarvam key not set)"));
-  check("example phrases shown on first use", await page.getByText("Ramesh ko reminder bhejo").isVisible());
+  check("example phrases shown on first use", await page.getByText("Sabko reminder bhejo").isVisible());
 
   let r = await typeCommand(page, "Ramesh ne 120 ka saaman liya, udhaar");
   await shot(page, "02-credit-saved");
@@ -170,6 +170,36 @@ const phone = { viewport: { width: 412, height: 915 }, deviceScaleFactor: 2, isM
   const waHref = await page.locator("a.wa-btn").getAttribute("href");
   check("WhatsApp button has wa.me link with amount + UPI", !!waHref && waHref.startsWith("https://wa.me/919800000001?text=") && decodeURIComponent(waHref).includes("₹410") && decodeURIComponent(waHref).includes("upi://pay"), pop ? `popup opened: ${pop.url().slice(0, 40)}` : "popup blocked; button shown");
   if (pop) await pop.close();
+
+  // Bulk reminders: one WhatsApp row per customer with a number, highest due first.
+  r = await typeCommand(page, "Sabko reminder bhejo");
+  const rows = page.locator(".bulk-row:not(.missing)");
+  check("bulk reminder reply", r.startsWith("3 logon ko reminder") && r.includes("Pinky ka number nahi"), r);
+  check("bulk reminder: 3 WhatsApp rows + Pinky needs a number", (await rows.count()) === 3 && (await page.locator(".bulk-row.missing").count()) === 1 && (await rows.first().innerText()).includes("Sunita didi"));
+  const bulkPopup = ctx.waitForEvent("page", { timeout: 3000 }).catch(() => null);
+  await rows.first().click();
+  const bp = await bulkPopup;
+  if (bp) await bp.close();
+  await page.getByText("1/3 bheje").waitFor({ timeout: 3000 }).catch(() => {});
+  check("tapped row marked sent", (await page.locator(".bulk-row.sent").count()) === 1);
+  await shot(page, "07b-bulk-reminder");
+
+  // Daily summary by voice
+  r = await typeCommand(page, "Aaj ka hisaab batao");
+  check("daily summary reply", /^Aaj [\d,]+ rupaye udhaar gaye, (wapas kuch nahi aaya|[\d,]+ rupaye wapas aaye)\. Kul [\d,]+ baaki/.test(r), r);
+  check("summary card shows numbers", await page.locator(".step-card .sum-grid").isVisible());
+  await shot(page, "07c-daily-summary");
+
+  // Closing time already passed today: the summary card pops up on Home once.
+  await page.evaluate(() => { localStorage.setItem("munim.closingTime", "00:00"); localStorage.removeItem("munim.summaryShownOn"); });
+  await page.goto(`${base}/#/`);
+  await page.reload();
+  const closingShown = await page.locator(".closing-card").waitFor({ timeout: 5000 }).then(() => true).catch(() => false);
+  check("closing-time summary card appears", closingShown, closingShown ? (await page.locator(".closing-reply").innerText()).slice(0, 60) : "");
+  await shot(page, "07d-closing-card");
+  await page.reload();
+  await page.waitForTimeout(800);
+  check("closing card shown only once a day", (await page.locator(".closing-card").count()) === 0);
 
   await page.goto(`${base}/#/customers`);
   await page.locator(".cust-row").first().waitFor();

@@ -124,6 +124,7 @@ export function createApp(db: DB, config: AppConfig = readConfig(), llm: LlmPars
         latency_ms: Number.isFinite(b.latency_ms) ? b.latency_ms : null,
         stt_confidence: Number.isFinite(b.stt_confidence) ? b.stt_confidence : null,
         draft: b.draft ?? null,
+        day_start: typeof b.day_start === "string" ? b.day_start : null,
         choice: b.choice ?? null,
         // Over the limit: rules only, no LLM call.
         allow_llm: !!llm && llmLimit.allow(req.ip ?? "?"),
@@ -182,6 +183,17 @@ export function createApp(db: DB, config: AppConfig = readConfig(), llm: LlmPars
     const text = String(req.body?.text ?? "");
     const names = store.customers().flatMap((c) => [c.name, ...c.aliases]);
     res.json(parseCommand(text, names));
+  });
+
+  // Closing-time summary. `since` = the client's local midnight (ISO).
+  app.get("/api/summary", (req, res) => {
+    res.json(flow.summary(typeof req.query.since === "string" ? req.query.since : null));
+  });
+
+  // Bulk reminders (same as saying "sabko reminder bhejo"). Optional `min` rupees.
+  app.post("/api/reminders/all", (req, res) => {
+    const min = Number(req.body?.min);
+    res.json(flow.remindAll(Number.isFinite(min) && min > 0 ? min : null));
   });
 
   // Activity since a UTC timestamp (the client sends its local midnight).

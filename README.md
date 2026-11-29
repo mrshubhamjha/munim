@@ -12,7 +12,9 @@ Built for the Scaler × Wispr Flow "India Runs on Voice" hackathon (Livelihoods 
 1. Hold the mic and say **"Ramesh ne 120 ka saaman liya, udhaar"**. Munim saves it, says *"Ramesh ke 120 rupaye udhaar likh diye. Ab kul 460 baaki."* and shows **Undo** for 10 seconds.
 2. Ask **"Ramesh ka kitna baaki hai?"** or **"Total kitna udhaar hai?"** and hear the answer.
 3. Say **"Ramesh ko reminder bhejo"**. WhatsApp opens with a message in the customer's language and a UPI pay link. The customer's page also shows a UPI QR code.
-4. Paste a bank's UPI SMS (or tap **Simulate UPI payment**). Munim matches it to the customer, clears the due and ignores a UTR it has already recorded.
+4. Say **"Sabko reminder bhejo"** (or "Jinka 500 se zyada baaki hai unko reminder bhejo"). Munim lists everyone who owes, highest first, with one WhatsApp button each, and marks each one ✓ as you send it. Customers with no number get a "Number jodein" button.
+5. Say **"Aaj ka hisaab batao"** for the day's summary: credit given, money back, total due and the biggest dues. At closing time (9 pm by default, set in Settings) Munim shows and speaks this summary once a day if the app is open.
+6. Paste a bank's UPI SMS (or tap **Simulate UPI payment**). Munim matches it to the customer, clears the due and ignores a UTR it has already recorded.
 
 **Hands-free mode:** tap **🎧 Hands-free** once and just talk. Munim acts only on sentences that start with its name ("Munim, Ramesh ne 120 udhaar liya"), so normal shop chatter is ignored. After a question ("17 ya 70?") you can answer without the name. Saying just "Munim" gets "Haan ji, boliye", and "Munim, band karo" turns it off. The screen stays on while hands-free is active. It uses the browser's (or Android's) speech recognizer, because Wispr's REST API works on recorded clips, not a continuous stream.
 
@@ -82,6 +84,9 @@ Settings → **Jawab ki awaaz** lets you switch between Sarvam and the browser v
 | Ramesh ka kitna baaki hai? | Speaks the balance |
 | Total kitna udhaar hai? | Speaks the shop total |
 | Ramesh ko reminder bhejo | Opens WhatsApp with the amount and a UPI link |
+| Sabko reminder bhejo | WhatsApp button for everyone who owes |
+| Jinka 500 se zyada baaki hai unko reminder bhejo | Only those owing more than ₹500 |
+| Aaj ka hisaab batao / Aaj kitna hua? | Speaks today's summary |
 | रमेश ने १२० का सामान लिया | Devanagari works too |
 | Sunita ne don shambhar dile | Marathi: ₹200 payment |
 | Ramesh paid 200 | English |

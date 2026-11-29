@@ -18,6 +18,8 @@ const WORDS: Record<string, string> = {
   kiske: "किसके", naam: "नाम", kitne: "कितने", yeh: "यह", suna: "सुना", sahi: "सही", kuch: "कुछ", kiya: "किया",
   mila: "मिला", zaroorat: "ज़रूरत", pehle: "पहले", darj: "दर्ज", aaya: "आया", karein: "करें", kiska: "किसका",
   haan: "हाँ", bina: "बिना", mobile: "मोबाइल", ank: "अंक",
+  aaj: "आज", gaye: "गए", wapas: "वापस", aaye: "आए", hui: "हुई", sabse: "सबसे", zyada: "ज़्यादा", har: "हर",
+  dabaiye: "दबाइए", kisi: "किसी", whatsapp: "व्हाट्सऐप",
   // Marathi reply words
   yanche: "यांचे", yanchi: "यांची", yancha: "यांचा", yanna: "यांना", lihile: "लिहिले", ata: "आता", ekun: "एकूण",
   hisheb: "हिशेब", aahe: "आहे", aahet: "आहेत", kahi: "काही", lokanvar: "लोकांवर", pathvat: "पाठवत", sanga: "सांगा",
@@ -27,6 +29,8 @@ const WORDS: Record<string, string> = {
   naavane: "नावाने", kiti: "किती", he: "हे", aikla: "ऐकला", barobar: "बरोबर", sapadla: "सापडला", sapadli: "सापडली",
   navacha: "नावाचा", adhich: "आधीच", nondle: "नोंदले", aale: "आले", karayche: "करायचे", konache: "कोणाचे",
   madhe: "मध्ये", nako: "नको",
+  gele: "गेले", parat: "परत", sarvat: "सर्वात", jasta: "जास्त", pratyek: "प्रत्येक", navavar: "नावावर", dabaa: "दाबा",
+  lokanna: "लोकांना", zali: "झाली", peksha: "पेक्षा", konachi: "कोणाची",
   // English loanwords used in both
   customer: "कस्टमर", reminder: "रिमाइंडर", entry: "एंट्री", number: "नंबर", skip: "स्किप", save: "सेव",
   payment: "पेमेंट", clear: "क्लियर", advance: "एडवांस", total: "टोटल", sms: "एसएमएस", amount: "अमाउंट", upi: "यूपीआई",

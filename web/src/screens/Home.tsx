@@ -4,7 +4,11 @@ import { rupees, localMidnightIso } from "../format";
 import { go, engineLabel } from "../App";
 import { EntryCard } from "./EntryCard";
 import { VoicePanel } from "./VoicePanel";
-import { usingServerVoice } from "../voice";
+import { speak, usingServerVoice } from "../voice";
+import { closingSummaryDue, markClosingSummaryShown } from "../closing";
+import { SummaryStats, type DaySummary } from "./SummaryCard";
+
+type SummaryStep = { type: "summary"; reply: string; summary: DaySummary };
 
 export function Home({ state, refresh }: { state: AppState; refresh: () => Promise<void> }) {
   const [today, setToday] = useState<Entry[]>([]);
@@ -12,6 +16,21 @@ export function Home({ state, refresh }: { state: AppState; refresh: () => Promi
     setToday(await api.get<Entry[]>(`/api/activity?since=${encodeURIComponent(localMidnightIso())}`));
   }, []);
   useEffect(() => { load(); }, [load, state]);
+
+  // Closing time: show and speak today's hisaab once (checked every 30 s while open).
+  const [closing, setClosing] = useState<SummaryStep | null>(null);
+  useEffect(() => {
+    const check = async () => {
+      if (document.visibilityState !== "visible" || !closingSummaryDue()) return;
+      markClosingSummaryShown();
+      const s = await api.get<SummaryStep>(`/api/summary?since=${encodeURIComponent(localMidnightIso())}`);
+      setClosing(s);
+      void speak(s.reply, state.shop.reply_language); // may be blocked until the first tap; the card has a button
+    };
+    check();
+    const t = setInterval(check, 30_000);
+    return () => clearInterval(t);
+  }, [state.shop.reply_language]);
 
   const badge = engineLabel(state);
   const voice = !state.keys.tts
@@ -28,6 +47,17 @@ export function Home({ state, refresh }: { state: AppState; refresh: () => Promi
         <button className="icon-btn" aria-label="Settings" onClick={() => go({ name: "settings" })}>⚙️</button>
       </header>
       <main className="content">
+        {closing && (
+          <div className="closing-card" role="status">
+            <div className="closing-head">
+              <span>🌙 Dukaan band · Aaj ka hisaab</span>
+              <button className="icon-btn" aria-label="Close" onClick={() => setClosing(null)}>✕</button>
+            </div>
+            <div className="closing-reply">{closing.reply}</div>
+            <SummaryStats s={closing.summary} />
+            <button className="btn" onClick={() => speak(closing.reply, state.shop.reply_language)}>🔊 Suniye</button>
+          </div>
+        )}
         <div className="total-card">
           <div className="label">Kul udhaar baaki</div>
           <div className="amount">{rupees(state.totals.total_paise)}</div>

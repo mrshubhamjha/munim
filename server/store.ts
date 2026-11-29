@@ -21,6 +21,12 @@ export interface EntryRow {
   deleted_at: string | null; created_at: string; transcript: string | null; engine: string | null;
 }
 
+export interface DaySummary {
+  credit_paise: number; credit_count: number; payment_paise: number; payment_count: number; customers_today: number;
+  total_paise: number; customers_with_due: number;
+  top_due: { id: number; name: string; balance_paise: number }[];
+}
+
 export class Store {
   constructor(public db: DB) {}
 
@@ -160,6 +166,28 @@ export class Store {
     return this.db
       .prepare(`${ENTRY_SELECT} WHERE e.deleted_at IS NULL AND e.created_at >= ? ORDER BY e.created_at DESC, e.id DESC LIMIT ?`)
       .all(sinceUtc, limit) as EntryRow[];
+  }
+
+  /** Today's numbers for the closing-time summary. `sinceSql` is local midnight as UTC "YYYY-MM-DD HH:MM:SS". */
+  daySummary(sinceSql: string): DaySummary {
+    const row = this.db
+      .prepare(
+        `SELECT
+           COALESCE(SUM(CASE WHEN type='credit' THEN amount_paise END),0) AS credit_paise,
+           COALESCE(SUM(CASE WHEN type='credit' THEN 1 END),0) AS credit_count,
+           COALESCE(SUM(CASE WHEN type='payment' THEN amount_paise END),0) AS payment_paise,
+           COALESCE(SUM(CASE WHEN type='payment' THEN 1 END),0) AS payment_count,
+           COUNT(DISTINCT customer_id) AS customers_today
+         FROM entries WHERE deleted_at IS NULL AND source != 'seed' AND created_at >= ?`,
+      )
+      .get(sinceSql) as Omit<DaySummary, "total_paise" | "customers_with_due" | "top_due">;
+    const cs = this.customers().filter((c) => c.balance_paise > 0).sort((a, b) => b.balance_paise - a.balance_paise);
+    return {
+      ...row,
+      total_paise: cs.reduce((s, c) => s + c.balance_paise, 0),
+      customers_with_due: cs.length,
+      top_due: cs.slice(0, 3).map((c) => ({ id: c.id, name: c.name, balance_paise: c.balance_paise })),
+    };
   }
 
   recentPayments(limit = 10): EntryRow[] {

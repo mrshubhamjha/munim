@@ -5,6 +5,9 @@ import { isStopPhrase, stripWakeWord } from "../handsfree";
 import { startWisprRecording, type WisprRecording } from "../wispr";
 import { nativeSpeechAvailable, startNativeSpeech, LISTEN_EVENT, type NativeListening } from "../native";
 import { BCP47 } from "../voice";
+import { localMidnightIso, rupees } from "../format";
+import { go } from "../App";
+import { SummaryStats, type DaySummary } from "./SummaryCard";
 
 /* Server step types (see server/flow.ts) */
 interface Option { label: string; value: string; sub?: string }
@@ -12,6 +15,8 @@ type Step =
   | { type: "saved"; reply: string; entry: { id: number; customer_name: string; type: string; amount_paise: number }; created_customer: boolean }
   | { type: "answer"; reply: string }
   | { type: "reminder"; reply: string; wa_link: string; upi_link: string; message: string }
+  | { type: "bulk_reminder"; reply: string; items: { customer_id: number; name: string; balance_paise: number; wa_link: string }[]; missing: { id: number; name: string; balance_paise: number }[] }
+  | { type: "summary"; reply: string; summary: DaySummary }
   | { type: "undone"; reply: string }
   | { type: "corrected"; reply: string }
   | { type: "question"; reply: string; options: Option[]; draft: unknown; big?: boolean }
@@ -20,7 +25,7 @@ type Step =
   | { type: "info"; reply: string };
 
 const UNDO_MS = 10_000;
-const EXAMPLES = ["Ramesh ne 120 udhaar liya", "Ramesh ka kitna baaki hai?", "Ramesh ko reminder bhejo"];
+const EXAMPLES = ["Ramesh ne 120 udhaar liya", "Ramesh ka kitna baaki hai?", "Sabko reminder bhejo", "Aaj ka hisaab batao"];
 
 export type EngineChoice = "wispr" | "browser";
 
@@ -36,6 +41,7 @@ export function VoicePanel({ lang, engine, onChanged }: { lang: Lang; engine: En
   const [typing, setTyping] = useState(false);
   const [typed, setTyped] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
+  const [sentTo, setSentTo] = useState<number[]>([]);
   const [used, setUsed] = useState(() => { try { return localStorage.getItem("munim.used") === "1"; } catch { return false; } });
 
   const draft = useRef<unknown>(null);
@@ -65,6 +71,7 @@ export function VoicePanel({ lang, engine, onChanged }: { lang: Lang; engine: En
   const handleStep = useCallback(
     (s: Step): Promise<void> => {
       setStep(s);
+      if (s.type === "bulk_reminder") setSentTo([]);
       const spoken = speak(s.reply, lang);
       draft.current = s.type === "question" ? s.draft : null;
       if (s.type === "saved") setUndoLeft(UNDO_MS);
@@ -86,7 +93,7 @@ export function VoicePanel({ lang, engine, onChanged }: { lang: Lang; engine: En
       setBusy(true);
       let spoken: Promise<void> = Promise.resolve();
       try {
-        const s = await api.post<Step>("/api/command", { ...body, draft: draft.current });
+        const s = await api.post<Step>("/api/command", { ...body, draft: draft.current, day_start: localMidnightIso() });
         spoken = handleStep(s);
         if (!used) { setUsed(true); try { localStorage.setItem("munim.used", "1"); } catch { /* ignore */ } }
       } catch (e) {
@@ -403,6 +410,35 @@ export function VoicePanel({ lang, engine, onChanged }: { lang: Lang; engine: En
             {step.type === "reminder" && step.wa_link && (
               <a className="btn primary wa-btn" href={step.wa_link} target="_blank" rel="noopener noreferrer">WhatsApp kholein</a>
             )}
+
+            {step.type === "bulk_reminder" && (
+              <div className="bulk-list">
+                {step.items.map((i) => (
+                  <a
+                    key={i.customer_id}
+                    className={`bulk-row ${sentTo.includes(i.customer_id) ? "sent" : ""}`}
+                    href={i.wa_link}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={() => setSentTo((v) => [...v, i.customer_id])}
+                  >
+                    <span className="bulk-name">{i.name}</span>
+                    <span className="bulk-amt">{rupees(i.balance_paise)}</span>
+                    <span className="bulk-go">{sentTo.includes(i.customer_id) ? "✓ Bheja" : "WhatsApp"}</span>
+                  </a>
+                ))}
+                {step.missing.map((m) => (
+                  <button key={m.id} className="bulk-row missing" onClick={() => go({ name: "customer", id: m.id })}>
+                    <span className="bulk-name">{m.name}</span>
+                    <span className="bulk-amt">{rupees(m.balance_paise)}</span>
+                    <span className="bulk-go">Number jodein</span>
+                  </button>
+                ))}
+                {step.items.length > 0 && <div className="small muted">{sentTo.length}/{step.items.length} bheje</div>}
+              </div>
+            )}
+
+            {step.type === "summary" && <SummaryStats s={step.summary} />}
 
             {step.type === "unknown" && (
               <form className="fix-form" onSubmit={submitTyped}>
