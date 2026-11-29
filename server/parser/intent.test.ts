@@ -184,3 +184,16 @@ describe("Hinglish", () => {
     });
   }
 });
+
+describe("parseBill", async () => {
+  const { parseBill } = await import("./bill");
+  const items = (t: string) => parseBill(t, ["Ramesh", "Sunita didi"]).items.map((i) => [i.name, i.qty, i.unit, i.amount]);
+  it("units and fractions", () => {
+    expect(items("aaj ramesh ko adha kilo kanda dia 30 rupya ek kilo tamatar dia 50 rupya bill bana dijiye")).toEqual([["Kanda", 0.5, "kg", 30], ["Tamatar", 1, "kg", 50]]);
+    expect(items("bill banao: 250 gram chai patti 120, pav kilo cheeni 15")).toEqual([["Chai patti", 250, "g", 120], ["Cheeni", 0.25, "kg", 15]]);
+    expect(items("Sunita didi ka bill, dedh kilo aata 75 rupaye aur 6 anda 42 rupaye")).toEqual([["Aata", 1.5, "kg", 75], ["Anda", 6, null, 42]]);
+  });
+  it("Devanagari", () => {
+    expect(items("आज रमेश को आधा किलो कांदा दिया 30 रुपया एक किलो टमाटर दिया 50 रुपया बिल बना दीजिए").map((x) => x.slice(1))).toEqual([[0.5, "kg", 30], [1, "kg", 50]]);
+  });
+});

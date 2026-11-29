@@ -320,3 +320,59 @@ describe("Hinglish conversations end to end", () => {
     expect((await say("today ka summary do")).type).toBe("summary");
   });
 });
+
+describe("a phone number is never an amount", () => {
+  it("answering 'Kitne rupaye?' with a mobile number asks again", async () => {
+    const qq = q(await say("Ramesh ne udhaar liya"));
+    expect(qq.reply).toBe("Kitne rupaye?");
+    const again = q(await say("9082210772", qq.draft));
+    expect(again.reply).toBe("Yeh phone number jaisa lagta hai, amount nahi. Kitne rupaye?");
+    expect(bal("Ramesh")).toBe(340);
+  });
+  it("a crore-plus figure in one sentence is not saved", async () => {
+    const s = q(await say("Ramesh ne 9082210772 udhaar liya"));
+    expect(s.reply).toMatch(/phone number jaisa/);
+    expect(bal("Ramesh")).toBe(340);
+  });
+});
+
+describe("voice bill (POS)", () => {
+  const SENT = "aaj ramesh ko adha kilo kanda dia 30 rupya ek kilo tamatar dia 50 rupya bill bana dijiye";
+  it("builds the bill with items, total and a UPI link for the exact amount", async () => {
+    const s = await say(SENT);
+    expect(s.type).toBe("bill");
+    if (s.type !== "bill") return;
+    expect(s.bill.items.map((i) => [i.name, i.qty_text, i.amount])).toEqual([["Kanda", "adha kilo", 30], ["Tamatar", "ek kilo", 50]]);
+    expect(s.bill.total).toBe(80);
+    expect(s.bill.upi_link).toContain("am=80.00");
+    expect(s.bill.wa_link).toMatch(/^https:\/\/wa\.me\/919800000001\?text=/);
+    expect(s.reply).toBe("Ramesh ka bill: adha kilo Kanda 30, ek kilo Tamatar 50. Kul 80 rupaye. QR se pay karein, ya udhaar mein likhoon?");
+    expect(s.options.map((o) => o.value)).toEqual(["credit", "paid"]);
+    expect(bal("Ramesh")).toBe(340); // nothing saved until the shopkeeper chooses
+  });
+  it("'udhaar mein likho' adds the total to the khata with the items as the note", async () => {
+    const s = await say(SENT);
+    if (s.type !== "bill") throw new Error(s.type);
+    const saved = await say("udhaar mein likh do", s.draft);
+    expect(saved.type).toBe("saved");
+    if (saved.type === "saved") expect(saved.entry.note).toBe("adha kilo Kanda, ek kilo Tamatar");
+    expect(bal("Ramesh")).toBe(420);
+  });
+  it("'paise mil gaye' closes the bill without touching the khata", async () => {
+    const s = await say(SENT);
+    if (s.type !== "bill") throw new Error(s.type);
+    const done = await tap(s.draft, "paid");
+    expect(done.reply).toBe("80 rupaye mil gaye. Dhanyavaad!");
+    expect(bal("Ramesh")).toBe(340);
+  });
+  it("a walk-in customer still gets a bill and QR, but no credit option", async () => {
+    const s = await say("bill banao do packet Maggi 28 rupaye ek litre doodh 60 rupaye");
+    if (s.type !== "bill") throw new Error(s.type);
+    expect(s.bill.total).toBe(88);
+    expect(s.customer_name).toBeNull();
+    expect(s.options.map((o) => o.value)).toEqual(["paid"]);
+  });
+  it("one priced item without 'bill' stays a normal udhaar entry", async () => {
+    expect((await say("Ramesh ne 120 rupaye ka saaman liya")).type).toBe("saved");
+  });
+});

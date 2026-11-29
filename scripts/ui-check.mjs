@@ -259,6 +259,17 @@ const phone = { viewport: { width: 412, height: 915 }, deviceScaleFactor: 2, isM
   const exp = await page.request.get(`${base}/api/export/customers.csv`);
   check("customer export downloads as CSV", exp.ok() && (exp.headers()["content-disposition"] ?? "").includes("munim-customers.csv"));
 
+  // Voice bill (POS): items, total, a UPI QR for the exact amount.
+  await page.goto(`${base}/#/`);
+  r = await typeCommand(page, "aaj ramesh ko adha kilo kanda dia 30 rupya ek kilo tamatar dia 50 rupya bill bana dijiye");
+  check("voice bill reply", r.startsWith("Ramesh ka bill: adha kilo Kanda 30, ek kilo Tamatar 50. Kul 80 rupaye."), r);
+  const qrShown = await page.locator("img.bill-qr").waitFor({ timeout: 5000 }).then(() => true).catch(() => false);
+  check("bill shows items, total and a UPI QR", qrShown && (await page.locator(".bill-total").innerText()).includes("₹80"));
+  await shot(page, "24-voice-bill", true);
+  await page.locator(".option-btn", { hasText: "Udhaar mein likho" }).click();
+  await page.getByText(/Ramesh ke 80 rupaye udhaar likh diye/).first().waitFor({ timeout: 5000 });
+  check("bill added to udhaar with one tap", true);
+
   // Phone number by voice: ask, then answer with the number.
   await page.goto(`${base}/#/`);
   r = await typeCommand(page, "Ramesh ka phone number change kijiye");

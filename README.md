@@ -112,6 +112,7 @@ Settings → **Jawab ki awaaz** lets you switch between Sarvam and the browser v
 | Ramesh ka kitna baaki hai? | Speaks the balance |
 | Total kitna udhaar hai? | Speaks the shop total |
 | Ramesh ko reminder bhejo | Opens WhatsApp with the amount and a UPI link |
+| Aaj Ramesh ko adha kilo kanda diya 30 rupya, ek kilo tamatar 50 rupya, bill bana dijiye | **Voice bill (POS):** items, quantities, ₹80 total and a UPI QR for exactly ₹80. Then "Udhaar mein likho", "Paise mil gaye" or WhatsApp the bill |
 | Ramesh ka phone number change kijiye | Asks for the new number and saves it |
 | Pinky ka number 98111 44455 hai / Ramesh ka number kya hai? | Saves it straight away / reads it back digit by digit |
 | Sabko reminder bhejo | WhatsApp button for everyone who owes |

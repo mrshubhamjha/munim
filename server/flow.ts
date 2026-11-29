@@ -1,6 +1,6 @@
 import { z } from "zod";
-import { parseCommand, parseAmount, parsePhone, matchCustomer, rankCustomers, pickAmount, tokenize, key, type Intent } from "./parser";
-import { R, reminderMessage, upiLink, waLink, type Lang } from "./replies";
+import { parseCommand, parseAmount, parsePhone, matchCustomer, rankCustomers, pickAmount, tokenize, key, parseBill, looksLikeBill, type Intent, type BillItem } from "./parser";
+import { R, reminderMessage, billMessage, upiLink, waLink, type Lang } from "./replies";
 import type { Customer, DaySummary, EntryRow, Store } from "./store";
 
 /* ------------------------------------------------------------------------ *
@@ -9,11 +9,20 @@ import type { Customer, DaySummary, EntryRow, Store } from "./store";
  * answer (spoken text or a tapped option). The server holds no session state.
  * ------------------------------------------------------------------------ */
 
-export const PendingSchema = z.enum(["amount_choice", "amount_value", "customer_choice", "who", "new_customer", "unusual", "confirm", "transcript", "phone"]);
+export const PendingSchema = z.enum(["amount_choice", "amount_value", "customer_choice", "who", "new_customer", "unusual", "confirm", "transcript", "phone", "bill"]);
+
+export const BillSchema = z.object({
+  items: z.array(z.object({ name: z.string(), qty_text: z.string().nullable(), qty: z.number().nullable(), unit: z.string().nullable(), amount: z.number() })).max(50),
+  total: z.number(),
+  upi_link: z.string(),
+  wa_link: z.string(),
+  message: z.string(),
+});
+export type Bill = z.infer<typeof BillSchema>;
 export type Pending = z.infer<typeof PendingSchema>;
 
 export const DraftSchema = z.object({
-  intent: z.enum(["add_credit", "record_payment", "ask_balance", "send_reminder", "set_phone"]),
+  intent: z.enum(["add_credit", "record_payment", "ask_balance", "send_reminder", "set_phone", "make_bill"]),
   transcript: z.string(),
   voice_command_id: z.number().nullable(),
   customer_id: z.number().nullable(),
@@ -26,6 +35,7 @@ export const DraftSchema = z.object({
   confirmed: z.boolean(),
   unusual_ok: z.boolean(),
   pending: PendingSchema.nullable(),
+  bill: BillSchema.nullable().optional(),
 });
 export type Draft = z.infer<typeof DraftSchema>;
 
@@ -41,6 +51,7 @@ export type Step =
   | { type: "reminder"; reply: string; customer: Customer; wa_link: string; upi_link: string; message: string }
   | { type: "bulk_reminder"; reply: string; items: BulkItem[]; missing: { id: number; name: string; balance_paise: number }[]; min_amount: number | null }
   | { type: "summary"; reply: string; summary: DaySummary }
+  | { type: "bill"; reply: string; bill: Bill; customer_name: string | null; options: Option[]; draft: Draft }
   | { type: "undone"; reply: string; entry: EntryRow }
   | { type: "corrected"; reply: string; entry: EntryRow }
   | { type: "question"; reply: string; options: Option[]; draft: Draft; big?: boolean }
@@ -114,6 +125,13 @@ export class Flow {
       } catch (e) {
         console.warn("LLM parse failed, using rules:", (e as Error).message);
       }
+    }
+
+    // A spoken bill: "Ramesh ko adha kilo kanda 30 rupya, ek kilo tamatar 50 rupya, bill bana dijiye".
+    const bill = parseBill(text, [...names, ...(parsed.customer_name ? [parsed.customer_name] : [])]);
+    if (looksLikeBill(bill)) {
+      const id = this.log(text, input, "make_bill", 0.9);
+      return this.makeBill(text, parsed.customer_name, bill.items, id);
     }
 
     const words = tokenize(text).length;
@@ -223,6 +241,13 @@ export class Flow {
       );
     }
 
+    // 2b. A mobile number or a crore-plus figure is never an udhaar amount: ask again.
+    if (looksLikePhoneOrHuge(draft.amount)) {
+      draft.amount = null;
+      draft.amount_options = [];
+      return this.ask(draft, "amount_value", R.notAnAmount(l), []);
+    }
+
     // 3. Unusual amount
     if (!draft.unusual_ok && this.isUnusual(customer, draft.amount)) {
       return this.ask(draft, "unusual", R.askUnusual(l, draft.amount), [
@@ -279,6 +304,50 @@ export class Flow {
     const r = this.buildReminder(customer);
     this.store.addReminder({ customer_id: customer.id, amount_paise: customer.balance_paise, message: r.message, wa_link: r.wa_link, upi_link: r.upi_link });
     return { type: "reminder", reply: R.reminder(l, customer.name), customer, ...r };
+  }
+
+  /** Build a bill from spoken items, with a UPI link (QR) for the exact total. */
+  private makeBill(text: string, spokenName: string | null, items: BillItem[], vcId: number | null): Step {
+    const customers = this.store.customers();
+    let customer: Customer | undefined;
+    if (spokenName) {
+      const d = matchCustomer(spokenName, customers, null);
+      if (d.kind === "match") customer = d.match.customer;
+    }
+    const shop = this.store.shop();
+    const total = Math.round(items.reduce((s, i) => s + i.amount, 0) * 100) / 100;
+    const name = customer?.name ?? spokenName ?? null;
+    const upi = upiLink(shop.upi_id || "", shop.name, total, customer?.id ?? 0);
+    const message = billMessage(customer?.language ?? shop.reply_language, name, shop.name, items, total, upi);
+    const draft = this.blankDraft("make_bill");
+    draft.transcript = text;
+    draft.voice_command_id = vcId;
+    draft.customer_id = customer?.id ?? null;
+    draft.customer_name = name;
+    draft.amount = total;
+    draft.note = items.map((i) => `${i.qty_text ? `${i.qty_text} ` : ""}${i.name}`).join(", ").slice(0, 120);
+    draft.bill = { items, total, upi_link: upi, wa_link: customer?.phone ? waLink(customer.phone, message) : "", message };
+    return this.billStep(draft);
+  }
+
+  private billStep(draft: Draft): Step {
+    const l = this.lang();
+    const bill = draft.bill!;
+    const canCredit = draft.customer_id != null;
+    draft.pending = "bill";
+    const options: Option[] = [
+      ...(canCredit ? [{ label: l === "en" ? "Add to credit" : l === "mr" ? "Udhaar liha" : "Udhaar mein likho", value: "credit" }] : []),
+      { label: l === "en" ? "Paid" : l === "mr" ? "Paise milale" : "Paise mil gaye", value: "paid" },
+    ];
+    return { type: "bill", reply: R.bill(l, draft.customer_name, bill.items, bill.total, canCredit), bill, customer_name: draft.customer_name, options, draft };
+  }
+
+  private billCredit(draft: Draft): Step {
+    const l = this.lang();
+    if (!draft.customer_id || !draft.bill) return { type: "info", reply: R.askWho(l) };
+    const entry = this.store.addEntry({ customer_id: draft.customer_id, type: "credit", amount_paise: Math.round(draft.bill.total * 100), note: draft.note, source: "voice", voice_command_id: draft.voice_command_id });
+    const after = this.store.customer(draft.customer_id)!;
+    return { type: "saved", reply: R.credit(l, { name: after.name, amount: draft.bill.total, balance: after.balance_paise / 100 }), entry, customer: after, created_customer: false };
   }
 
   /** "Ramesh ka number badlo / 98… hai / kya hai?" */
@@ -382,6 +451,10 @@ export class Flow {
         return this.cancel();
       case "phone":
         return { type: "info", reply: R.cancelled(l) };
+      case "bill":
+        if (choice === "credit") return this.billCredit(draft);
+        if (choice === "paid") return { type: "info", reply: R.billPaid(l, draft.bill?.total ?? 0) };
+        return this.repeat(draft);
       default:
         return this.repeat(draft);
     }
@@ -472,6 +545,15 @@ export class Flow {
         if (looksNew) return null;
         return this.repeat(draft);
       }
+      case "bill": {
+        const credit = ["udhaar", "udhar", "likh", "likho", "likhdo", "credit", "khata", "khate", "baad"].map(key);
+        const paid = ["paid", "mil", "mile", "mila", "jama", "cash", "scan", "diye", "de", "done", "milale"].map(key);
+        if (keys.some((k) => credit.includes(k))) return this.billCredit(draft);
+        if (keys.some((k) => paid.includes(k)) || isYes) return { type: "info", reply: R.billPaid(this.lang(), draft.bill?.total ?? 0) };
+        if (isNo) return this.cancel();
+        if (looksNew) return null;
+        return this.repeat(draft);
+      }
       case "phone": {
         const phone = parsePhone(text);
         if (phone && draft.customer_id) {
@@ -544,6 +626,7 @@ export class Flow {
 
   /** Re-ask the same question. */
   private advanceFrom(draft: Draft, pending: Pending | null): Step {
+    if (pending === "bill" && draft.bill) return this.billStep(draft);
     if (pending === "phone" && draft.customer_id) {
       const c = this.store.customer(draft.customer_id)!;
       if (draft.intent === "set_phone") return this.ask(draft, "phone", R.askNewPhone(this.lang(), c.name), [{ label: R.options.no(this.lang()), value: "skip" }]);
@@ -572,7 +655,7 @@ export class Flow {
   private blankDraft(intent: Draft["intent"]): Draft {
     return {
       intent, transcript: "", voice_command_id: null, customer_id: null, customer_name: null, customer_tag: null,
-      amount: null, amount_options: [], customer_options: [], note: null, confirmed: true, unusual_ok: false, pending: null,
+      amount: null, amount_options: [], customer_options: [], note: null, confirmed: true, unusual_ok: false, pending: null, bill: null,
     };
   }
 
@@ -585,6 +668,11 @@ export class Flow {
       latency_ms: input.latency_ms ?? null,
     });
   }
+}
+
+/** 9822101772 (a mobile number) or ₹1 crore and more: not a shop's udhaar amount. */
+export function looksLikePhoneOrHuge(amount: number): boolean {
+  return amount >= 10_000_000 || (Number.isInteger(amount) && /^[6-9]\d{9}$/.test(String(amount)));
 }
 
 function cap(s: string): string {

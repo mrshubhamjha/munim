@@ -8,6 +8,7 @@ import { BCP47 } from "../voice";
 import { localMidnightIso, rupees } from "../format";
 import { go } from "../App";
 import { SummaryStats, type DaySummary } from "./SummaryCard";
+import QRCode from "qrcode";
 import { FLOW_ENGINE, FLOW_SEND_DELAY_MS, getFlowAutoSend, isBulkInsert } from "../flowapp";
 
 /* Server step types (see server/flow.ts) */
@@ -18,6 +19,7 @@ type Step =
   | { type: "reminder"; reply: string; wa_link: string; upi_link: string; message: string }
   | { type: "bulk_reminder"; reply: string; items: { customer_id: number; name: string; balance_paise: number; wa_link: string }[]; missing: { id: number; name: string; balance_paise: number }[] }
   | { type: "summary"; reply: string; summary: DaySummary }
+  | { type: "bill"; reply: string; customer_name: string | null; options: Option[]; draft: unknown; bill: { items: { name: string; qty_text: string | null; amount: number }[]; total: number; upi_link: string; wa_link: string } }
   | { type: "undone"; reply: string }
   | { type: "corrected"; reply: string }
   | { type: "question"; reply: string; options: Option[]; draft: unknown; big?: boolean }
@@ -26,7 +28,7 @@ type Step =
   | { type: "info"; reply: string };
 
 const UNDO_MS = 10_000;
-const EXAMPLES = ["Ramesh ne 120 udhaar liya", "Ramesh ka kitna baaki hai?", "Sabko reminder bhejo", "Aaj ka hisaab batao"];
+const EXAMPLES = ["Ramesh ne 120 udhaar liya", "Ramesh ko adha kilo kanda 30 rupaye, ek kilo tamatar 50 rupaye, bill banao", "Sabko reminder bhejo", "Aaj ka hisaab batao"];
 
 export type EngineChoice = "wispr" | "browser";
 
@@ -43,6 +45,7 @@ export function VoicePanel({ lang, engine, onChanged }: { lang: Lang; engine: En
   const [typed, setTyped] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
   const [sentTo, setSentTo] = useState<number[]>([]);
+  const [billQr, setBillQr] = useState<string | null>(null);
   const [used, setUsed] = useState(() => { try { return localStorage.getItem("munim.used") === "1"; } catch { return false; } });
 
   const draft = useRef<unknown>(null);
@@ -73,8 +76,10 @@ export function VoicePanel({ lang, engine, onChanged }: { lang: Lang; engine: En
     (s: Step): Promise<void> => {
       setStep(s);
       if (s.type === "bulk_reminder") setSentTo([]);
+      setBillQr(null);
+      if (s.type === "bill" && s.bill.upi_link) QRCode.toDataURL(s.bill.upi_link, { margin: 1, width: 440 }).then(setBillQr).catch(() => setBillQr(null));
       const spoken = speak(s.reply, lang);
-      draft.current = s.type === "question" ? s.draft : null;
+      draft.current = s.type === "question" || s.type === "bill" ? s.draft : null;
       if (s.type === "saved") setUndoLeft(UNDO_MS);
       else setUndoLeft(0);
       if (s.type === "saved" || s.type === "undone" || s.type === "corrected" || s.type === "reminder") onChanged();
@@ -457,6 +462,23 @@ export function VoicePanel({ lang, engine, onChanged }: { lang: Lang; engine: En
             )}
 
             {step.type === "summary" && <SummaryStats s={step.summary} />}
+
+            {step.type === "bill" && (
+              <div className="bill">
+                <div className="bill-head">{step.customer_name ? `${step.customer_name} · ` : ""}Bill</div>
+                {step.bill.items.map((i, k) => (
+                  <div key={k} className="bill-row"><span>{i.name}{i.qty_text && <span className="bill-qty"> · {i.qty_text}</span>}</span><span>{rupees(Math.round(i.amount * 100))}</span></div>
+                ))}
+                <div className="bill-row bill-total"><span>Kul</span><span>{rupees(Math.round(step.bill.total * 100))}</span></div>
+                {billQr && <img className="bill-qr" src={billQr} alt={`UPI QR code for ${rupees(Math.round(step.bill.total * 100))}`} />}
+                <div className="small muted bill-note">Scan karke exact {rupees(Math.round(step.bill.total * 100))} pay karein</div>
+                <div className="options big">
+                  {step.options.map((o) => <button key={o.value} className="btn option-btn" onClick={() => choose(o.value)} disabled={busy}>{o.label}</button>)}
+                  {step.bill.wa_link && <a className="btn wa-btn" href={step.bill.wa_link} target="_blank" rel="noopener noreferrer">WhatsApp bill</a>}
+                  <button className="btn ghost" onClick={dismiss}>Cancel</button>
+                </div>
+              </div>
+            )}
 
             {step.type === "unknown" && (
               <form className="fix-form" onSubmit={submitTyped}>

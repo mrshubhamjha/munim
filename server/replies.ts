@@ -69,6 +69,16 @@ export const R = {
   smsMatch: (l: Lang, name: string, amount: number) => ({ hi: `${name} ka ${inr(amount)} aaya, udhaar clear karein?`, mr: `${name} yanche ${inr(amount)} aale, udhaar clear karayche ka?`, en: `${inr(amount)} received from ${name}. Clear the due?` })[l],
   smsWho: (l: Lang, amount: number) => ({ hi: `Yeh ${inr(amount)} kiska hai?`, mr: `He ${inr(amount)} konache aahet?`, en: `Whose payment is this ${inr(amount)}?` })[l],
   smsUnreadable: (l: Lang) => ({ hi: "Is SMS mein amount nahi mila.", mr: "Ya SMS madhe amount sapadli nahi.", en: "Couldn't find an amount in this SMS." })[l],
+  bill: (l: Lang, name: string | null, items: { name: string; qty_text: string | null; amount: number }[], total: number, canCredit: boolean) => {
+    const lines = items.map((i) => `${i.qty_text ? `${i.qty_text} ` : ""}${i.name} ${inr(i.amount)}`).join(", ");
+    return {
+      hi: `${name ? `${name} ka bill` : "Bill"}: ${lines}. Kul ${inr(total)} rupaye. QR se pay karein${canCredit ? ", ya udhaar mein likhoon?" : "."}`,
+      mr: `${name ? `${name} yanche bill` : "Bill"}: ${lines}. Ekun ${inr(total)} rupaye. QR ne pay kara${canCredit ? ", ki udhaar lihu?" : "."}`,
+      en: `${name ? `Bill for ${name}` : "Bill"}: ${lines}. Total ${inr(total)} rupees. Pay with the QR${canCredit ? ", or shall I add it to credit?" : "."}`,
+    }[l];
+  },
+  notAnAmount: (l: Lang) => ({ hi: "Yeh phone number jaisa lagta hai, amount nahi. Kitne rupaye?", mr: "He phone number sarkha vatte, amount nahi. Kiti rupaye?", en: "That sounds like a phone number, not an amount. How many rupees?" })[l],
+  billPaid: (l: Lang, total: number) => ({ hi: `${inr(total)} rupaye mil gaye. Dhanyavaad!`, mr: `${inr(total)} rupaye milale. Dhanyavaad!`, en: `${inr(total)} rupees received. Thank you!` })[l],
   askNewPhone: (l: Lang, name: string) => ({ hi: `${name} ka naya number boliye.`, mr: `${name} yancha navin number sanga.`, en: `Say ${name}’s new number.` })[l],
   phoneSetTo: (l: Lang, name: string, phone: string) => ({ hi: `${name} ka number ${spacedPhone(phone)} save kar diya.`, mr: `${name} yancha number ${spacedPhone(phone)} save kela.`, en: `Saved ${name}’s number as ${spacedPhone(phone)}.` })[l],
   phoneIs: (l: Lang, name: string, phone: string) => ({ hi: `${name} ka number ${spacedPhone(phone)} hai.`, mr: `${name} yancha number ${spacedPhone(phone)} aahe.`, en: `${name}’s number is ${spacedPhone(phone)}.` })[l],
@@ -119,6 +129,14 @@ export function reminderMessage(lang: Lang, name: string, shop: string, amount: 
     mr: `Namaskar ${name}, ${shop} madhye tumche ₹${inr(amount)} udhaar baaki aahe. Krupaya ya link ne UPI payment kara: ${upi} Dhanyavaad!`,
     en: `Hello ${name}, ₹${inr(amount)} is due at ${shop}. Please pay by UPI using this link: ${upi} Thank you!`,
   }[lang];
+}
+
+/** WhatsApp text for a spoken bill, with the UPI link for the exact total. */
+export function billMessage(lang: Lang, name: string | null, shop: string, items: { name: string; qty_text: string | null; amount: number }[], total: number, upi: string): string {
+  const lines = items.map((i) => `• ${i.name}${i.qty_text ? ` (${i.qty_text})` : ""}: ₹${inr(i.amount)}`).join("\n");
+  const head = { hi: `Namaste${name ? ` ${name}` : ""}, ${shop} ka bill:`, mr: `Namaskar${name ? ` ${name}` : ""}, ${shop} che bill:`, en: `Hello${name ? ` ${name}` : ""}, your bill from ${shop}:` }[lang];
+  const foot = { hi: `Kul: ₹${inr(total)}\nUPI se pay karein: ${upi}`, mr: `Ekun: ₹${inr(total)}\nUPI ne pay kara: ${upi}`, en: `Total: ₹${inr(total)}\nPay by UPI: ${upi}` }[lang];
+  return `${head}\n${lines}\n${foot}`;
 }
 
 /** 9811122233 → "98111 22233", easier to read and to hear. */
