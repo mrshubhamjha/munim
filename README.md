@@ -120,6 +120,7 @@ Settings → **Jawab ki awaaz** lets you switch between Sarvam and the browser v
 | रमेश ने १२० का सामान लिया | Devanagari works too |
 | Sunita ne don shambhar dile | Marathi: ₹200 payment |
 | Ramesh paid 200 | English |
+| Ramesh ne GPay se 300 bheje / Ramesh ka total due batao / sab customers ko reminder bhej do | Hinglish: Hindi with English words mixed in (35 test sentences) |
 
 Numbers: digits (120, १२०), Hindi/Marathi/English words 1–99, sau/shambhar/hazaar/lakh, and fractions (sava, saade, paune, dedh, dhai). "Saade teen sau" is 350 and "paune do hazaar" is 1,750.
 

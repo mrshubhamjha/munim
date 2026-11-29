@@ -306,3 +306,17 @@ describe("phone numbers by voice", () => {
     expect((await say("Mahesh ka number badlo")).reply).toBe("Mahesh naam ka koi customer nahi mila.");
   });
 });
+
+describe("Hinglish conversations end to end", () => {
+  it("credit, GPay payment, balance and reminder in mixed Hindi-English", async () => {
+    expect((await say("Ramesh ne 120 ka credit liya")).reply).toBe("Ramesh ke 120 rupaye udhaar likh diye. Ab kul 460 baaki.");
+    expect((await say("Ramesh ne GPay se 300 bheje")).reply).toBe("Ramesh ke 300 jama. 160 baaki.");
+    expect((await say("Ramesh ka balance kitna hai")).reply).toBe("Ramesh ke 160 rupaye baaki hain.");
+    expect((await say("Ramesh ko payment reminder send karo")).type).toBe("reminder");
+  });
+  it("undo and summary", async () => {
+    await say("Rakesh ne 200 pay kar diye");
+    expect((await say("galti ho gayi, cancel kar do")).type).toBe("undone");
+    expect((await say("today ka summary do")).type).toBe("summary");
+  });
+});

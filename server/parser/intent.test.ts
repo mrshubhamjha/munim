@@ -135,3 +135,52 @@ describe("phone numbers by voice", () => {
   ];
   for (const [text, want] of cases) it(text, () => expect(p(text)).toMatchObject(want));
 });
+
+// Hinglish: Hindi sentences with English words mixed in, the way shopkeepers actually talk.
+describe("Hinglish", () => {
+  const cases: Array<[string, string, string | null, number | null]> = [
+    ["Ramesh ne 120 ka credit liya", "add_credit", "Ramesh", 120],
+    ["Ramesh ko 120 credit mein de do", "add_credit", "Ramesh", 120],
+    ["Ramesh ka 120 add karo", "add_credit", "Ramesh", 120],
+    ["add 120 to Ramesh's account", "add_credit", "Ramesh", 120],
+    ["Ramesh took 50 rupees ka saaman", "add_credit", "Ramesh", 50],
+    ["Sunita didi ne 500 ka maal liya on credit", "add_credit", "Sunita Didi", 500],
+    ["Imran bhai ne two hundred ka saaman liya", "add_credit", "Imran Bhai", 200],
+    ["Rakesh ka khata mein 75 likh do", "add_credit", "Rakesh", 75],
+    ["Ramesh ne 200 pay kar diye", "record_payment", "Ramesh", 200],
+    ["Ramesh ne 200 ka payment kiya", "record_payment", "Ramesh", 200],
+    ["Ramesh se 200 receive hua", "record_payment", "Ramesh", 200],
+    ["Ramesh paid 200 rupees", "record_payment", "Ramesh", 200],
+    ["Ramesh ne GPay se 300 bheje", "record_payment", "Ramesh", 300],
+    ["Rakesh ne PhonePe pe 150 transfer kiye", "record_payment", "Rakesh", 150],
+    ["Pinky ne fifty rupees diye", "record_payment", "Pinky", 50],
+    ["Ramesh ka balance kitna hai", "ask_balance", "Ramesh", null],
+    ["Ramesh ka total due batao", "ask_balance", "Ramesh", null],
+    ["how much does Ramesh owe", "ask_balance", "Ramesh", null],
+    ["total outstanding kitna hai", "ask_total", null, null],
+    ["sabka total batao", "ask_total", null, null],
+    ["Ramesh ko payment reminder send karo", "send_reminder", "Ramesh", null],
+    ["send reminder to Ramesh", "send_reminder", "Ramesh", null],
+    ["Ramesh ko WhatsApp kar do", "send_reminder", "Ramesh", null],
+    ["send reminder to everyone", "remind_all", null, null],
+    ["sab customers ko reminder bhej do", "remind_all", null, null],
+    ["aaj ka total collection kitna hua", "ask_summary", null, null],
+    ["today ka summary do", "ask_summary", null, null],
+    ["last entry delete karo", "undo", null, null],
+    ["galti ho gayi, cancel kar do", "undo", null, null],
+    ["nahi 120 nahi 210 kar do", "correction", null, 210],
+    ["Ramesh ka number update karo", "set_phone", "Ramesh", null],
+    ["update Ramesh number to 9811122233", "set_phone", "Ramesh", null],
+    ["yes", "confirm_yes", null, null],
+    ["haan ok", "confirm_yes", null, null],
+    ["no", "confirm_no", null, null],
+  ];
+  for (const [text, intent, name, amount] of cases) {
+    it(text, () => {
+      const r = p(text);
+      expect(r.intent).toBe(intent);
+      if (name !== null) expect(r.customer_name).toBe(name);
+      if (amount !== null) expect(r.amount).toBe(amount);
+    });
+  }
+});

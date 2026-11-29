@@ -24,8 +24,8 @@ export interface Intent {
 const KW = {
   credit: ["udhaar", "udhar", "udhari", "udhaari", "liya", "lia", "liye", "lie", "li", "le", "lena", "gaya", "gayi", "likh", "likho", "likhdo", "likhna", "khate", "khata", "khaate", "ghetla", "ghetle", "ghetli", "nela", "nele", "neli", "credit", "took", "taken", "account", "saaman", "saman", "kharida", "kharide", "purchase", "bought"],
   creditStrong: ["udhaar", "udhar", "udhari", "udhaari", "credit", "khate", "khata", "khaate", "likh", "likho", "likhdo"],
-  payment: ["diye", "diya", "die", "dia", "dile", "jama", "chukaya", "chukaye", "chukta", "bhara", "bhare", "bhari", "bharle", "bharla", "paid", "pay", "gave", "given", "received", "payment", "wapas", "vapas", "lautaya", "mile", "mila", "aaye", "aaya", "aale", "dila"],
-  paymentStrong: ["jama", "chukaya", "chukaye", "chukta", "bhara", "bhare", "bharle", "bharla", "paid", "received", "payment", "wapas", "vapas", "lautaya"],
+  payment: ["diye", "diya", "die", "dia", "dile", "jama", "chukaya", "chukaye", "chukta", "bhara", "bhare", "bhari", "bharle", "bharla", "paid", "pay", "gave", "given", "received", "payment", "wapas", "vapas", "lautaya", "mile", "mila", "aaye", "aaya", "aale", "dila", "receive", "recieve", "recieved", "gpay", "phonepe", "paytm", "upi", "online", "bheje", "bheja", "transfer", "transferred"],
+  paymentStrong: ["jama", "chukaya", "chukaye", "chukta", "bhara", "bhare", "bharle", "bharla", "paid", "received", "payment", "wapas", "vapas", "lautaya", "receive", "recieve", "recieved", "bheje", "bheja", "transfer", "transferred"],
   ask: ["kitna", "kitne", "kitni", "kiti", "kaitla", "balance", "baaki", "baki", "bakaya", "baakee", "much", "outstanding", "due", "dues", "hisaab", "hisab", "batao", "bata", "sangaa", "sanga"],
   askStrong: ["kitna", "kitne", "kitni", "kiti", "balance", "much", "hisaab", "hisab", "outstanding"],
   total: ["total", "kul", "ekun", "sab", "saara", "sara", "overall", "poora", "pura", "sabka", "sagla", "sagle"],
@@ -36,7 +36,7 @@ const KW = {
   // phone number: "Ramesh ka number badlo", "Ramesh ka phone 98… hai", "Ramesh ka number kya hai?"
   phoneWords: ["number", "nambar", "numbar", "nambr", "phone", "fone", "mobile", "mobail", "contact"],
   // "everyone": bulk reminders ("sabko reminder bhejo", "sagalyana aathvan pathva")
-  everyone: ["sabko", "sabhi", "sabhiko", "sab", "sabka", "sabke", "saare", "sare", "saaron", "sagle", "sagalyana", "saglyanna", "saglyana", "sarvanna", "everyone", "everybody", "all", "jinka", "jinke", "jitne", "unko", "unhe"],
+  everyone: ["customers", "customer", "grahak", "grahakon", "log", "logon", "sabko", "sabhi", "sabhiko", "sab", "sabka", "sabke", "saare", "sare", "saaron", "sagle", "sagalyana", "saglyanna", "saglyana", "sarvanna", "everyone", "everybody", "all", "jinka", "jinke", "jitne", "unko", "unhe"],
   // "today / day": daily summary ("aaj ka hisaab", "din ka summary", "aajcha hisheb")
   today: ["aaj", "aj", "aajka", "aajcha", "aajchi", "aajche", "today", "din", "divas", "divsacha", "todays"],
   summary: ["summary", "hisaab", "hisab", "hisheb", "report", "kamai", "kamaai", "galla", "dhanda", "dhandha", "bikri", "collection", "kitna", "kitne", "kiti", "kaisa", "kasa", "kaise"],
@@ -244,7 +244,7 @@ export function parseCommand(text: string, knownNames: string[] = []): Intent {
   }
 
   // --- undo
-  if (undo > 0 && amt.amount === null && credit === 0 && payment === 0) {
+  if (undo > 0 && amt.amount === null && creditStrong === 0 && paymentStrong === 0) {
     return { ...base, intent: "undo", confidence: 0.9 };
   }
 
