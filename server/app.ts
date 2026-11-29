@@ -6,6 +6,8 @@ import { parseCommand } from "./parser";
 import type { LlmParse } from "./flow";
 import { SAMPLE_SMS } from "./payments";
 import { sharedProvider, type CtxProvider } from "./demos";
+import { z } from "zod";
+import { parseImportFile, fileHash, ImportError, round2 } from "./importer";
 import { RateLimiter } from "./ratelimit";
 import { synthesizeSarvam, AudioCache, TtsError, TTS_MAX_CHARS } from "./tts";
 import { transcribeWithWispr, buildDictionary, WisprError } from "./wispr";
@@ -50,6 +52,7 @@ export function createApp(ledger: DB | CtxProvider, config: AppConfig = readConf
   const app = express();
   app.set("trust proxy", 1); // real client IP behind Railway/Render proxies
   app.use("/api/stt", express.json({ limit: "8mb" }));
+  app.use("/api/import", express.json({ limit: "8mb" }));
   app.use(express.json({ limit: "1mb" }));
   // Per-visitor demos: give a new visitor their cookie on the first request (the page itself).
   app.use((req, res, next) => { provider.prepare(req, res); next(); });
@@ -200,6 +203,95 @@ export function createApp(ledger: DB | CtxProvider, config: AppConfig = readConf
     const text = String(req.body?.text ?? "");
     const names = store.customers().flatMap((c) => [c.name, ...c.aliases]);
     res.json(parseCommand(text, names));
+  });
+
+  /* ---------------- import from Khatabook / Excel / CSV, export ---------------- */
+
+  // Read a file and show what would be imported. Nothing is saved yet.
+  app.post("/api/import/preview", async (req, res, next) => {
+    const { store } = provider.get(req);
+    try {
+      const fileName = String(req.body?.file_name ?? "file").slice(0, 120);
+      const data = new Uint8Array(Buffer.from(String(req.body?.data ?? "").replace(/^data:[^,]*,/, ""), "base64"));
+      const parsed = await parseImportFile(fileName, data);
+      const hash = fileHash(data);
+      const keys = new Map<string, { name: string; existing: boolean }>();
+      for (const r of parsed.rows) {
+        const k = r.phone ?? r.name.toLowerCase().replace(/\s+/g, " ").trim();
+        if (!keys.has(k)) keys.set(k, { name: r.name, existing: !!store.findForImport(r.name, r.phone) });
+      }
+      const sum = (t: "credit" | "payment") => round2(parsed.rows.filter((r) => r.type === t).reduce((s, r) => s + r.amount, 0));
+      const totals = { credit: sum("credit"), payment: sum("payment") };
+      // For a balances file, the totals printed in the file must match (credit = You'll Get, payment = You'll Give).
+      const check = parsed.expected && parsed.kind === "balances"
+        ? Math.abs(parsed.expected.credit - parsed.expected.payment - (totals.credit - totals.payment)) < 0.01
+        : null;
+      const prev = store.importByHash(hash);
+      res.json({
+        ...parsed, file_name: fileName, file_hash: hash, totals, check,
+        customers: keys.size,
+        existing: [...keys.values()].filter((v) => v.existing).map((v) => v.name),
+        already_imported: prev ? { id: prev.id, created_at: prev.created_at } : null,
+      });
+    } catch (e) {
+      if (e instanceof ImportError) return res.status(422).json({ error: e.message });
+      next(e);
+    }
+  });
+
+  const ImportBody = z.object({
+    file_name: z.string().max(120),
+    file_hash: z.string().regex(/^[a-f0-9]{64}$/),
+    format: z.enum(["khatabook_pdf", "csv", "xlsx"]),
+    as_of: z.string().regex(/^\d{4}-\d\d-\d\d$/).nullable(),
+    rows: z.array(z.object({
+      name: z.string().trim().min(1).max(80),
+      phone: z.string().regex(/^[6-9]\d{9}$/).nullable(),
+      type: z.enum(["credit", "payment"]).nullable(),
+      amount: z.number().min(0).max(1e9),
+      date: z.string().regex(/^\d{4}-\d\d-\d\d$/).nullable(),
+      note: z.string().max(200).nullable(),
+    })).min(1).max(5000),
+  });
+
+  // Save a previewed import.
+  app.post("/api/import/commit", (req, res) => {
+    const { store } = provider.get(req);
+    const b = ImportBody.parse(req.body);
+    if (store.importByHash(b.file_hash)) return res.status(409).json({ error: "Yeh file pehle hi import ho chuki hai." });
+    const source = b.format === "khatabook_pdf" ? "Khatabook PDF" : b.format.toUpperCase();
+    const imp = store.importRows({ source, file_name: b.file_name, file_hash: b.file_hash, as_of: b.as_of }, b.rows);
+    res.json({ import: imp, totals: store.totals() });
+  });
+
+  app.get("/api/imports", (req, res) => res.json(provider.get(req).store.imports()));
+  app.post("/api/imports/:id/undo", (req, res) => {
+    const ok = provider.get(req).store.undoImport(Number(req.params.id));
+    res.status(ok ? 200 : 404).json({ ok });
+  });
+
+  // Exports: CSV that opens in Excel (UTF-8 BOM) and imports back into Munim.
+  const csv = (rows: (string | number | null)[][]) =>
+    "\uFEFF" + rows.map((r) => r.map((v) => { const t = v == null ? "" : String(v); return /[",\n\r]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; }).join(",")).join("\r\n") + "\r\n";
+  const send = (res: express.Response, name: string, body: string) =>
+    res.set("Content-Type", "text/csv; charset=utf-8").set("Content-Disposition", `attachment; filename="${name}"`).send(body);
+  const istDate = (ts: string) => new Date(new Date(ts.replace(" ", "T") + "Z").getTime() + 330 * 60_000).toISOString().slice(0, 10);
+
+  app.get("/api/export/customers.csv", (req, res) => {
+    const { store } = provider.get(req);
+    const rows = store.customers().sort((a, b) => b.balance_paise - a.balance_paise).map((c) => [
+      c.name, c.phone, c.balance_paise > 0 ? (c.balance_paise / 100).toFixed(2) : "", c.balance_paise < 0 ? (-c.balance_paise / 100).toFixed(2) : "", c.language,
+    ]);
+    send(res, "munim-customers.csv", csv([["Name", "Phone", "You'll Get", "You'll Give", "Language"], ...rows]));
+  });
+
+  app.get("/api/export/entries.csv", (req, res) => {
+    const { store } = provider.get(req);
+    const phone = new Map(store.customers().map((c) => [c.id, c.phone]));
+    const rows = store.allEntries().map((e) => [
+      istDate(e.created_at), e.customer_name, phone.get(e.customer_id) ?? null, e.type === "credit" ? "Udhaar" : "Jama", (e.amount_paise / 100).toFixed(2), e.note, e.source, e.transcript,
+    ]);
+    send(res, "munim-entries.csv", csv([["Date", "Name", "Phone", "Type", "Amount", "Note", "Source", "Transcript"], ...rows]));
   });
 
   // Closing-time summary. `since` = the client's local midnight (ISO).

@@ -30,6 +30,11 @@ CREATE TABLE IF NOT EXISTS entries (
   note TEXT, source TEXT CHECK (source IN ('voice','upi_sms','manual','seed')),
   utr TEXT UNIQUE, deleted_at TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP
 );
+CREATE TABLE IF NOT EXISTS imports (
+  id INTEGER PRIMARY KEY, source TEXT, file_name TEXT, file_hash TEXT,
+  customers_created INTEGER DEFAULT 0, entries_created INTEGER DEFAULT 0,
+  undone_at TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
 CREATE TABLE IF NOT EXISTS reminders (
   id INTEGER PRIMARY KEY, customer_id INTEGER REFERENCES customers(id),
   amount_paise INTEGER, message TEXT, wa_link TEXT, upi_link TEXT,
@@ -45,9 +50,18 @@ export function openDb(file = DB_PATH): DB {
   db.pragma("journal_mode = WAL");
   db.pragma("foreign_keys = ON");
   db.exec(SCHEMA);
+  migrate(db);
   const has = db.prepare("SELECT COUNT(*) AS n FROM shops").get() as { n: number };
   if (has.n === 0) seed(db);
   return db;
+}
+
+/** Add columns introduced after the first release (existing databases on a volume). */
+function migrate(db: DB): void {
+  for (const table of ["entries", "customers"]) {
+    const cols = db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
+    if (!cols.some((c) => c.name === "import_id")) db.exec(`ALTER TABLE ${table} ADD COLUMN import_id INTEGER REFERENCES imports(id)`);
+  }
 }
 
 /** SQLite CURRENT_TIMESTAMP format (UTC), `days` ago at a given hour offset. */
@@ -103,7 +117,7 @@ export function seed(db: DB): void {
 export function resetDemo(db: DB): void {
   db.transaction(() => {
     db.exec(`DELETE FROM reminders; DELETE FROM entries; DELETE FROM customer_aliases;
-             DELETE FROM voice_commands; DELETE FROM customers; DELETE FROM shops;`);
+             DELETE FROM voice_commands; DELETE FROM customers; DELETE FROM imports; DELETE FROM shops;`);
   })();
   seed(db);
 }

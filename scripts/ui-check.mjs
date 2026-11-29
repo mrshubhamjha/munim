@@ -231,6 +231,27 @@ const phone = { viewport: { width: 412, height: 915 }, deviceScaleFactor: 2, isM
   await shot(page, "13-settings");
   check("settings shows key-not-set notice", await page.getByText("Wispr key not set").isVisible());
 
+  // Import from Khatabook: upload the (fake) Customer List Report PDF, preview, import, undo.
+  const totalBefore = (await (await page.request.get(`${base}/api/state`)).json()).totals.total_paise;
+  await page.getByRole("button", { name: /Import \/ .*Export/ }).click();
+  await page.locator('input[type="file"]').setInputFiles(path.resolve("server/importer/fixtures/khatabook-sample.pdf"));
+  await page.locator('[aria-label="Import preview"]').waitFor({ timeout: 15000 });
+  await shot(page, "21-import-preview", true);
+  const prevText = await page.locator('[aria-label="Import preview"]').innerText();
+  check("Khatabook PDF preview: 16 customers, totals match", prevText.includes("Khatabook PDF") && prevText.includes("16") && prevText.includes("Grand Total se milaan"), prevText.slice(0, 80).replace(/\n/g, " "));
+  await page.getByRole("button", { name: /16 customers import karein/ }).click();
+  await page.getByText(/Import ho gaya: 16 naye customers, 12 entries/).waitFor({ timeout: 10000 });
+  const totalAfter = (await (await page.request.get(`${base}/api/state`)).json()).totals.total_paise;
+  check("import adds the balances", totalAfter - totalBefore === 11740950, `+${(totalAfter - totalBefore) / 100}`);
+  await shot(page, "22-import-done");
+  page.once("dialog", (d) => d.accept());
+  await page.getByRole("button", { name: /Undo import/ }).click();
+  await page.getByText("hataya gaya").waitFor({ timeout: 5000 });
+  const totalUndone = (await (await page.request.get(`${base}/api/state`)).json()).totals.total_paise;
+  check("undo import restores the ledger", totalUndone === totalBefore);
+  const exp = await page.request.get(`${base}/api/export/customers.csv`);
+  check("customer export downloads as CSV", exp.ok() && (exp.headers()["content-disposition"] ?? "").includes("munim-customers.csv"));
+
   check("no console/page errors", errors.length === 0, errors.slice(0, 3).join(" | "));
 
   const dark = await browser.newContext({ ...phone, colorScheme: "dark" });

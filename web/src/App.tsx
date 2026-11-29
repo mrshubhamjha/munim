@@ -5,6 +5,7 @@ import { Customers } from "./screens/Customers";
 import { CustomerDetail } from "./screens/CustomerDetail";
 import { Payments } from "./screens/Payments";
 import { Settings } from "./screens/Settings";
+import { ImportExport } from "./screens/ImportExport";
 import { setServerTts } from "./voice";
 import { isNative, startUpiSmsWatcher, watchListenRequests, LISTEN_EVENT } from "./native";
 
@@ -13,7 +14,8 @@ export type Route =
   | { name: "customers" }
   | { name: "customer"; id: number }
   | { name: "payments" }
-  | { name: "settings" };
+  | { name: "settings" }
+  | { name: "import" };
 
 function parseHash(): Route {
   const h = location.hash.replace(/^#\/?/, "");
@@ -22,6 +24,7 @@ function parseHash(): Route {
   if (a === "customers") return { name: "customers" };
   if (a === "payments") return { name: "payments" };
   if (a === "settings") return { name: "settings" };
+  if (a === "import") return { name: "import" };
   return { name: "home" };
 }
 
@@ -81,6 +84,7 @@ export function App() {
       {route.name === "customer" && <CustomerDetail id={route.id} state={state} refresh={refresh} />}
       {route.name === "payments" && <Payments refresh={refresh} state={state} />}
       {route.name === "settings" && <Settings state={state} refresh={refresh} />}
+      {route.name === "import" && <ImportExport refresh={refresh} />}
       <Nav route={route} />
     </div>
   );

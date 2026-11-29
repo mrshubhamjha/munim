@@ -1,4 +1,5 @@
 import type { DB } from "./db";
+import type { ImportRow } from "./importer/types";
 
 export interface Shop {
   id: number; name: string; owner_phone: string | null; upi_id: string | null;
@@ -19,7 +20,15 @@ export interface EntryRow {
   id: number; customer_id: number; customer_name: string; type: "credit" | "payment";
   amount_paise: number; note: string | null; source: string; utr: string | null;
   deleted_at: string | null; created_at: string; transcript: string | null; engine: string | null;
+  import_id?: number | null;
 }
+
+export interface ImportRecord {
+  id: number; source: string; file_name: string; file_hash: string;
+  customers_created: number; entries_created: number; undone_at: string | null; created_at: string;
+}
+
+const squash = (s: string) => s.toLowerCase().replace(/\s+/g, " ").trim();
 
 export interface DaySummary {
   credit_paise: number; credit_count: number; payment_paise: number; payment_count: number; customers_today: number;
@@ -143,7 +152,7 @@ export class Store {
   /** Most recent live entry that a user created (not seed data). */
   lastUserEntry(): EntryRow | undefined {
     return this.db
-      .prepare(`${ENTRY_SELECT} WHERE e.deleted_at IS NULL AND e.source != 'seed' ORDER BY e.id DESC LIMIT 1`)
+      .prepare(`${ENTRY_SELECT} WHERE e.deleted_at IS NULL AND e.source != 'seed' AND e.import_id IS NULL ORDER BY e.id DESC LIMIT 1`)
       .get() as EntryRow | undefined;
   }
 
@@ -178,7 +187,7 @@ export class Store {
            COALESCE(SUM(CASE WHEN type='payment' THEN amount_paise END),0) AS payment_paise,
            COALESCE(SUM(CASE WHEN type='payment' THEN 1 END),0) AS payment_count,
            COUNT(DISTINCT customer_id) AS customers_today
-         FROM entries WHERE deleted_at IS NULL AND source != 'seed' AND created_at >= ?`,
+         FROM entries WHERE deleted_at IS NULL AND source != 'seed' AND import_id IS NULL AND created_at >= ?`,
       )
       .get(sinceSql) as Omit<DaySummary, "total_paise" | "customers_with_due" | "top_due">;
     const cs = this.customers().filter((c) => c.balance_paise > 0).sort((a, b) => b.balance_paise - a.balance_paise);
@@ -204,6 +213,97 @@ export class Store {
       customers_with_due: due.length,
       customer_count: cs.length,
     };
+  }
+
+  /* ------------------------------ import ------------------------------ */
+
+  /** Existing customer for an imported row: same mobile number, else the same name. */
+  findForImport(name: string, phone: string | null): Customer | undefined {
+    const cs = this.customers();
+    if (phone) {
+      const byPhone = cs.find((c) => (c.phone ?? "").replace(/\D/g, "").slice(-10) === phone);
+      if (byPhone) return byPhone;
+    }
+    return cs.find((c) => squash(c.name) === squash(name));
+  }
+
+  importByHash(hash: string): ImportRecord | undefined {
+    return this.db.prepare("SELECT * FROM imports WHERE file_hash=? AND undone_at IS NULL").get(hash) as ImportRecord | undefined;
+  }
+
+  imports(): ImportRecord[] {
+    return this.db.prepare("SELECT * FROM imports ORDER BY id DESC LIMIT 20").all() as ImportRecord[];
+  }
+
+  /**
+   * Save imported rows in one transaction: create missing customers, add one
+   * entry per row (dated from the file, else the report date, else now).
+   * Everything is tagged with the import id so it can be undone.
+   */
+  importRows(meta: { source: string; file_name: string; file_hash: string; as_of: string | null }, rows: ImportRow[]): ImportRecord {
+    return this.db.transaction(() => {
+      const imp = this.db.prepare("INSERT INTO imports (source, file_name, file_hash) VALUES (?,?,?)").run(meta.source, meta.file_name, meta.file_hash);
+      const importId = Number(imp.lastInsertRowid);
+      const shop = this.shop();
+      const seen = new Map<string, number>();
+      let customers = 0;
+      let entries = 0;
+      for (const r of rows) {
+        const key = r.phone ?? squash(r.name);
+        let customerId = seen.get(key);
+        if (customerId === undefined) {
+          const existing = this.findForImport(r.name, r.phone);
+          if (existing) {
+            customerId = existing.id;
+            if (r.phone && !existing.phone) this.setPhone(existing.id, r.phone);
+          } else {
+            const c = this.db
+              .prepare("INSERT INTO customers (shop_id, name, phone, language, import_id) VALUES (?,?,?,?,?)")
+              .run(shop.id, r.name.slice(0, 80), r.phone, shop.reply_language, importId);
+            customerId = Number(c.lastInsertRowid);
+            customers++;
+          }
+          seen.set(key, customerId);
+        }
+        if (r.type && r.amount > 0) {
+          const day = r.date ?? meta.as_of;
+          // Midday IST, so the date doesn't shift in either timezone.
+          const at = day ? `${day} 06:30:00` : new Date().toISOString().replace("T", " ").slice(0, 19);
+          this.db
+            .prepare("INSERT INTO entries (customer_id, type, amount_paise, note, source, created_at, import_id) VALUES (?,?,?,?, 'manual', ?, ?)")
+            .run(customerId, r.type, Math.round(r.amount * 100), r.note?.slice(0, 120) ?? null, at, importId);
+          entries++;
+        }
+      }
+      this.db.prepare("UPDATE imports SET customers_created=?, entries_created=? WHERE id=?").run(customers, entries, importId);
+      return this.db.prepare("SELECT * FROM imports WHERE id=?").get(importId) as ImportRecord;
+    })();
+  }
+
+  /** Remove everything an import added. Customers it created are deleted unless they have newer entries. */
+  undoImport(id: number): boolean {
+    const imp = this.db.prepare("SELECT * FROM imports WHERE id=? AND undone_at IS NULL").get(id) as ImportRecord | undefined;
+    if (!imp) return false;
+    this.db.transaction(() => {
+      this.db.prepare("DELETE FROM entries WHERE import_id=?").run(id);
+      const created = this.db.prepare("SELECT id FROM customers WHERE import_id=?").all(id) as { id: number }[];
+      for (const { id: cid } of created) {
+        const used = this.db.prepare("SELECT (SELECT COUNT(*) FROM entries WHERE customer_id=?) + (SELECT COUNT(*) FROM reminders WHERE customer_id=?) AS n").get(cid, cid) as { n: number };
+        if (used.n === 0) {
+          this.db.prepare("DELETE FROM customer_aliases WHERE customer_id=?").run(cid);
+          this.db.prepare("DELETE FROM customers WHERE id=?").run(cid);
+        } else {
+          this.db.prepare("UPDATE customers SET import_id=NULL WHERE id=?").run(cid);
+        }
+      }
+      this.db.prepare("UPDATE imports SET undone_at=CURRENT_TIMESTAMP WHERE id=?").run(id);
+    })();
+    return true;
+  }
+
+  /** All live entries, oldest first (for export). */
+  allEntries(): EntryRow[] {
+    return this.db.prepare(`${ENTRY_SELECT} WHERE e.deleted_at IS NULL ORDER BY e.created_at, e.id`).all() as EntryRow[];
   }
 
   addReminder(input: { customer_id: number; amount_paise: number; message: string; wa_link: string; upi_link: string }): void {

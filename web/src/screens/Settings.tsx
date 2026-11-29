@@ -149,6 +149,11 @@ export function Settings({ state, refresh }: { state: AppState; refresh: () => P
           <label>Smart parsing (LLM)</label>
           <div className="muted small">{state.keys.llm ? "LLM key set: mushkil vaakya LLM se samjhe jayenge." : "LLM key not set: sirf rule-based parser."}</div>
         </div>
+        <div className="field">
+          <label>Data import / export</label>
+          <div className="small muted">Khatabook, OkCredit, Vyapar, Tally ya Excel se customer aur hisaab laayein. Apna data CSV mein download karein.</div>
+          <button className="btn" onClick={() => go({ name: "import" })}>📥 Import / 📤 Export</button>
+        </div>
         <button className="btn danger" onClick={reset}>Reset demo data</button>
         {msg && <div className="notice" role="status">{msg}</div>}
       </main>
