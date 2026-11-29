@@ -6,6 +6,7 @@ import { createApp, readConfig } from "./app";
 import { createLlmParser } from "./llm";
 import { DemoPool } from "./demos";
 import { createPhotoReader } from "./importer";
+import { PayLinks } from "./paylinks";
 
 const config = readConfig();
 const llm = config.llmKey ? createLlmParser(config.llmKey, config.llmModel) : null;
@@ -17,7 +18,9 @@ if (pool) setInterval(() => pool.cleanup(), 3_600_000).unref();
 // Reading a photo of a handwritten khata needs a strong vision model.
 const visionModel = (process.env.LLM_VISION_MODEL || "claude-opus-5-5").trim();
 const photo = config.llmKey ? createPhotoReader(config.llmKey, visionModel) : null;
-const { app } = createApp(pool ?? openDb(), config, llm, { photo });
+// Short /p/<code> pay links, shared by every visitor (the customer isn't the shop's visitor).
+const payLinks = new PayLinks(path.join(path.dirname(DB_PATH), "paylinks.db"));
+const { app } = createApp(pool ?? openDb(), config, llm, { photo, payLinks });
 const port = Number(process.env.PORT) || 3000;
 
 app.listen(port, () => {

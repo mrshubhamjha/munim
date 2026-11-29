@@ -134,3 +134,29 @@ describe("import API", () => {
     expect(r.body.error).toMatch(/LLM_API_KEY/);
   });
 });
+
+describe("short pay links", async () => {
+  const { PayLinks } = await import("./paylinks");
+  it("a reminder carries /p/<code>, which redirects to the pay page for the exact amount", async () => {
+    const links = new PayLinks(":memory:");
+    const { app } = createApp(openDb(":memory:"), { wisprKey: "", llmKey: "", llmModel: "x" }, null, { payLinks: links });
+    server = app.listen(0);
+    await new Promise((r) => server!.once("listening", r));
+    const base = `http://127.0.0.1:${(server!.address() as AddressInfo).port}`;
+    const s = await (await fetch(`${base}/api/command`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: "Ramesh ko reminder bhejo" }) })).json();
+    const short = String(s.message).match(/http:\/\/127\.0\.0\.1:\d+\/p\/([A-Za-z0-9]{6})\b/);
+    expect(short).not.toBeNull();
+    const res = await fetch(`${base}/p/${short![1]}`, { redirect: "manual" });
+    expect(res.status).toBe(302);
+    expect(res.headers.get("location")).toBe("/#/pay?pa=sharmakirana@okaxis&am=340.00&pn=Sharma+Kirana+Store&tn=MUNIM-1");
+    expect((await fetch(`${base}/p/nope00`, { redirect: "manual" })).status).toBe(404);
+    // Same amount, same link: the code is reused.
+    const again = await (await fetch(`${base}/api/command`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: "Ramesh ko reminder bhejo" }) })).json();
+    expect(String(again.message)).toContain(`/p/${short![1]}`);
+  });
+  it("only upi://pay links can be shortened", () => {
+    const links = new PayLinks(":memory:");
+    expect(() => links.shorten("https://evil.example")).toThrow();
+    expect(links.resolve("../etc")).toBeNull();
+  });
+});

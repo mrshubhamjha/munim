@@ -92,6 +92,12 @@ export class Flow {
 
   constructor(private store: Store, private llm: LlmParse | null = null) {}
 
+  /** Makes /p/<code> short links for pay pages (set by the server). */
+  private shorten: ((upi: string) => string) | null = null;
+  setShortener(fn: ((upi: string) => string) | null): void {
+    this.shorten = fn;
+  }
+
   setOrigin(origin: string | null | undefined): void {
     if (!process.env.PUBLIC_URL && origin) this.origin = origin;
   }
@@ -328,7 +334,7 @@ export class Flow {
     const total = Math.round(items.reduce((s, i) => s + i.amount, 0) * 100) / 100;
     const name = customer?.name ?? spokenName ?? null;
     const upi = upiLink(shop.upi_id || "", shop.name, total, customer?.id ?? 0);
-    const message = billMessage(customer?.language ?? shop.reply_language, name, shop.name, items, total, payPageUrl(this.origin, upi));
+    const message = billMessage(customer?.language ?? shop.reply_language, name, shop.name, items, total, payPageUrl(this.origin, upi, this.shorten));
     const draft = this.blankDraft("make_bill");
     draft.transcript = text;
     draft.voice_command_id = vcId;
@@ -386,7 +392,7 @@ export class Flow {
     const shop = this.store.shop();
     const amount = customer.balance_paise / 100;
     const upi = upiLink(shop.upi_id || "", shop.name, amount, customer.id);
-    const message = reminderMessage(customer.language, customer.name, shop.name, amount, payPageUrl(this.origin, upi));
+    const message = reminderMessage(customer.language, customer.name, shop.name, amount, payPageUrl(this.origin, upi, this.shorten));
     return { message, upi_link: upi, wa_link: customer.phone ? waLink(customer.phone, message) : "" };
   }
 

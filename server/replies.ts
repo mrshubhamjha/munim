@@ -135,13 +135,20 @@ export function reminderMessage(lang: Lang, name: string, shop: string, amount: 
  * WhatsApp shows upi:// links as plain text, so messages link to Munim's pay
  * page instead: amount, a QR for exactly that amount, and an "open UPI app" button.
  */
-export function payPageUrl(origin: string | null, upi: string): string {
+export function payPageUrl(origin: string | null, upi: string, shorten?: ((upi: string) => string) | null): string {
   if (!origin) return upi;
-  // Readable in a chat: pa=shop@okaxis&am=80.00&pn=Sharma+Kirana+Store&tn=MUNIM-4
+  if (shorten) {
+    try { return `${origin.replace(/\/+$/, "")}/p/${shorten(upi)}`; } catch { /* fall back to the long form */ }
+  }
+  return `${origin.replace(/\/+$/, "")}${payPagePath(upi)}`;
+}
+
+/** "/#/pay?pa=shop@okaxis&am=80.00&pn=Sharma+Kirana+Store&tn=MUNIM-4": readable, no double encoding. */
+export function payPagePath(upi: string): string {
   const q = new URLSearchParams(upi.slice(upi.indexOf("?") + 1));
   const enc = (v: string) => encodeURIComponent(v).replace(/%40/g, "@").replace(/%20/g, "+");
   const parts = ["pa", "am", "pn", "tn"].filter((k) => q.get(k)).map((k) => `${k}=${enc(q.get(k)!)}`);
-  return `${origin.replace(/\/+$/, "")}/#/pay?${parts.join("&")}`;
+  return `/#/pay?${parts.join("&")}`;
 }
 
 /** WhatsApp text for a spoken bill, with the UPI link for the exact total. */

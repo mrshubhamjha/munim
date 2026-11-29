@@ -8,6 +8,8 @@ import { SAMPLE_SMS } from "./payments";
 import { sharedProvider, type CtxProvider } from "./demos";
 import { z } from "zod";
 import { parseImportFile, fileHash, ImportError, round2, IMPORT_FORMATS, type PhotoReader } from "./importer";
+import type { PayLinks } from "./paylinks";
+import { payPagePath } from "./replies";
 import { RateLimiter } from "./ratelimit";
 import { synthesizeSarvam, AudioCache, TtsError, TTS_MAX_CHARS } from "./tts";
 import { transcribeWithWispr, buildDictionary, WisprError } from "./wispr";
@@ -42,7 +44,7 @@ export function readConfig(env = process.env): AppConfig {
  * `ledger` is one database shared by everyone, or a provider that picks a
  * ledger per request (a separate demo per visitor on the public link).
  */
-export function createApp(ledger: DB | CtxProvider, config: AppConfig = readConfig(), llm: LlmParse | null = null, opts: { photo?: PhotoReader | null } = {}) {
+export function createApp(ledger: DB | CtxProvider, config: AppConfig = readConfig(), llm: LlmParse | null = null, opts: { photo?: PhotoReader | null; payLinks?: PayLinks | null } = {}) {
   const provider: CtxProvider = "get" in ledger && "prepare" in ledger ? ledger : sharedProvider(ledger as DB, llm);
   const sttLimit = new RateLimiter(config.perMinute ?? 20, config.perDay ?? 1000);
   const llmLimit = new RateLimiter(config.perMinute ?? 20, config.perDay ?? 1000);
@@ -58,6 +60,23 @@ export function createApp(ledger: DB | CtxProvider, config: AppConfig = readConf
   app.use((req, res, next) => { provider.prepare(req, res); next(); });
   // Public address for pay-page links in WhatsApp messages (behind Railway's proxy: https).
   const originOf = (req: express.Request) => `${req.protocol}://${req.get("host")}`;
+  const shorten = opts.payLinks ? (upi: string) => opts.payLinks!.shorten(upi) : null;
+  // Every flow that may write a WhatsApp message gets the origin and the shortener.
+  app.use("/api", (req, _res, next) => {
+    if (["/command", "/reminders", "/reminders/all"].includes(req.path) || /^\/customers\/\d+$/.test(req.path)) {
+      const { flow } = provider.get(req);
+      flow.setOrigin(originOf(req));
+      flow.setShortener(shorten);
+    }
+    next();
+  });
+
+  // Short pay link from a WhatsApp message → the pay page (amount, QR, UPI button).
+  app.get("/p/:code", (req, res) => {
+    const upi = opts.payLinks?.resolve(String(req.params.code)) ?? null;
+    if (!upi) return res.status(404).type("text/plain").send("Yeh payment link purana ya galat hai.");
+    res.redirect(302, payPagePath(upi));
+  });
 
   // Speech-to-text through Wispr Flow. The key never reaches the browser.
   app.post("/api/stt", async (req, res) => {
