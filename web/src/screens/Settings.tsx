@@ -3,7 +3,7 @@ import { api, type AppState } from "../api";
 import { go } from "../App";
 import { getAutoListen, isNative, setAutoListen } from "../native";
 import { DEFAULT_CLOSING, getClosingTime, setClosingTime } from "../closing";
-import { getFlowAutoSend, setFlowAutoSend } from "../flowapp";
+import { flowSeen, getFlowAutoSend, getFlowMode, setFlowAutoSend, setFlowMode } from "../flowapp";
 import { localMidnightIso } from "../format";
 import { getRate, getVoicePref, onVoicesChanged, pickVoice, rankVoices, serverSpeechText, serverTtsAvailable, setRate, setVoiceEngine, setVoicePref, speak, speechTextFor, usingServerVoice, type Lang } from "../voice";
 
@@ -35,10 +35,18 @@ function HandsFree() {
 
 function FlowApp() {
   const [on, setOn] = useState(getFlowAutoSend());
+  const [mode, setMode] = useState(getFlowMode());
   const set = (v: boolean) => { setFlowAutoSend(v); setOn(v); };
+  const setM = (m: "auto" | "off") => { setFlowMode(m); setMode(m); };
   return (
     <div className="field">
-      <label>Wispr Flow app se bolna</label>
+      <label>Mic button aur Wispr Flow app</label>
+      <div className="seg" role="group">
+        <button aria-pressed={mode === "auto"} onClick={() => setM("auto")}>Auto (Flow mila to Flow)</button>
+        <button aria-pressed={mode === "off"} onClick={() => setM("off")}>Hamesha Munim ka mic</button>
+      </div>
+      <div className="small muted">{flowSeen() ? "Is device par Wispr Flow app mila hai: mic dabaane par text box khulega, fn dabaa ke boliye." : "Wispr Flow app abhi nahi mila. Ek baar text box mein fn dabaa ke boliye, Munim yaad rakh lega."}</div>
+      <label>Wispr Flow se likha vaakya</label>
       <div className="seg" role="group">
         <button aria-pressed={on} onClick={() => set(true)}>Apne aap bhejo</button>
         <button aria-pressed={!on} onClick={() => set(false)}>Main bhejunga</button>

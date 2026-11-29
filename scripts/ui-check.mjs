@@ -295,6 +295,18 @@ const phone = { viewport: { width: 412, height: 915 }, deviceScaleFactor: 2, isM
   check("entry says heard via Wispr Flow", await page.getByText("heard via Wispr Flow: “Pinky ne 30 udhaar liya”").first().isVisible().catch(() => false));
   await shot(page, "23-wispr-flow-app");
 
+  // Flow was seen on this device: the mic button now hands over to it (focused text box).
+  await page.goto(`${base}/#/`);
+  await page.reload();
+  const flowBtn = page.getByRole("button", { name: "Wapas mic" });
+  if (await flowBtn.isVisible().catch(() => false)) await flowBtn.click();
+  const flowLabel = await page.getByText("Tap karein, phir fn dabaa ke boliye (Wispr Flow)").isVisible().catch(() => false);
+  await page.locator("button.mic").dispatchEvent("pointerdown");
+  const focused = await page.evaluate(() => document.activeElement?.getAttribute("aria-label"));
+  check("after Flow is seen, the mic opens a focused text box for fn", flowLabel && focused === "Type a command", `label ${flowLabel} · focus ${focused}`);
+  await page.getByRole("button", { name: /Wispr Flow band/ }).click();
+  check("Flow hand-over can be switched off", await page.getByText("Dabaa ke rakhiye aur boliye").isVisible().catch(() => false));
+
   check("no console/page errors", errors.length === 0, errors.slice(0, 3).join(" | "));
 
   const dark = await browser.newContext({ ...phone, colorScheme: "dark" });

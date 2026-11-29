@@ -9,7 +9,7 @@ import { localMidnightIso, rupees } from "../format";
 import { go } from "../App";
 import { SummaryStats, type DaySummary } from "./SummaryCard";
 import QRCode from "qrcode";
-import { FLOW_ENGINE, FLOW_SEND_DELAY_MS, getFlowAutoSend, isBulkInsert } from "../flowapp";
+import { FLOW_ENGINE, FLOW_SEND_DELAY_MS, getFlowAutoSend, isBulkInsert, markFlowSeen, setFlowMode, useFlowForMic } from "../flowapp";
 
 /* Server step types (see server/flow.ts) */
 interface Option { label: string; value: string; sub?: string }
@@ -46,6 +46,9 @@ export function VoicePanel({ lang, engine, onChanged }: { lang: Lang; engine: En
   const [notice, setNotice] = useState<string | null>(null);
   const [sentTo, setSentTo] = useState<number[]>([]);
   const [billQr, setBillQr] = useState<string | null>(null);
+  // Wispr Flow's app was seen on this device: the mic button hands over to it.
+  const [flowMic, setFlowMic] = useState(useFlowForMic);
+  const typeBox = useRef<HTMLInputElement>(null);
   const [used, setUsed] = useState(() => { try { return localStorage.getItem("munim.used") === "1"; } catch { return false; } });
 
   const draft = useRef<unknown>(null);
@@ -240,9 +243,15 @@ export function VoicePanel({ lang, engine, onChanged }: { lang: Lang; engine: En
     if (elapsed > 1200) setLowVolume(Math.max(...levels.current) < 0.06);
   }
 
+  const openFlowBox = () => {
+    setTyping(true);
+    setNotice("Wispr Flow: box mein cursor hai. fn dabaa ke boliye, chhodte hi bhej denge.");
+    setTimeout(() => typeBox.current?.focus(), 0);
+  };
   const onDown = (e: PointerEvent) => {
     e.preventDefault();
     if (hfOn.current) { stopHandsFree(); return; }
+    if (flowMic && !listening) { openFlowBox(); return; }
     if (listening && toggleMode.current) { toggleMode.current = false; stop(); return; }
     pressAt.current = Date.now();
     toggleMode.current = false;
@@ -250,7 +259,7 @@ export function VoicePanel({ lang, engine, onChanged }: { lang: Lang; engine: En
   };
   const onUp = (e: PointerEvent) => {
     e.preventDefault();
-    if (hfOn.current) return;
+    if (hfOn.current || flowMic) return;
     if (!listening && !starting.current && !wispr.current && !session.current && !nativeSession.current) return;
     if (Date.now() - pressAt.current < 350) { toggleMode.current = true; return; } // a tap: keep listening until the next tap
     if (!toggleMode.current) stop();
@@ -395,6 +404,7 @@ export function VoicePanel({ lang, engine, onChanged }: { lang: Lang; engine: En
     setTyped(v);
     if (flowTimer.current) { clearTimeout(flowTimer.current); flowTimer.current = null; }
     fromFlow.current = bulk || (fromFlow.current && v.length >= typed.length - 1 && v.length > 0);
+    if (bulk) { markFlowSeen(); setFlowMic(useFlowForMic()); }
     if (bulk && getFlowAutoSend()) flowTimer.current = window.setTimeout(() => sendText(v), FLOW_SEND_DELAY_MS);
   };
   useEffect(() => () => { if (flowTimer.current) clearTimeout(flowTimer.current); }, []);
@@ -509,11 +519,16 @@ export function VoicePanel({ lang, engine, onChanged }: { lang: Lang; engine: En
           <form className="type-form" onSubmit={submitTyped}>
             {noVoiceAtAll && <div className="small muted">Is browser mein speech recognition nahi hai (Chrome use karein). Yahan likhiye:</div>}
             <div className="row">
-              <input className="input" value={typed} onChange={(e) => onTyped(e.target.value)} placeholder="Ramesh ne 120 udhaar liya" aria-label="Type a command" />
+              <input ref={typeBox} className="input" value={typed} onChange={(e) => onTyped(e.target.value)} placeholder={flowMic ? "fn dabaa ke boliye (Wispr Flow)" : "Ramesh ne 120 udhaar liya"} aria-label="Type a command" autoFocus={flowMic} />
               <button className="btn primary" type="submit" disabled={busy}>Bhejein</button>
             </div>
             <div className="small muted flow-hint">Wispr Flow app? Box mein click karke <b>fn</b> dabaa kar boliye. Apne aap bhej denge.</div>
-            {!noVoiceAtAll && <button type="button" className="link-btn" onClick={() => setTyping(false)}>🎙️ Wapas mic</button>}
+            {!noVoiceAtAll && (
+              <div className="row">
+                <button type="button" className="link-btn" onClick={() => setTyping(false)}>🎙️ Wapas mic</button>
+                {flowMic && <button type="button" className="link-btn" onClick={() => { setFlowMode("off"); setFlowMic(false); setTyping(false); setNotice(null); }}>Wispr Flow band, mic se bolein</button>}
+              </div>
+            )}
           </form>
         ) : (
           <div className="mic-row">
@@ -535,7 +550,7 @@ export function VoicePanel({ lang, engine, onChanged }: { lang: Lang; engine: En
               <div className="mic-label">
                 {handsFree
                   ? (busy ? "Samajh raha hoon…" : listening ? "Hands-free: “Munim, …” boliye" : "Bol raha hoon…")
-                  : listening ? (toggleMode.current ? "Sun raha hoon… rokne ke liye tap" : "Sun raha hoon… chhodiye") : busy ? "Samajh raha hoon…" : "Dabaa ke rakhiye aur boliye"}
+                  : listening ? (toggleMode.current ? "Sun raha hoon… rokne ke liye tap" : "Sun raha hoon… chhodiye") : busy ? "Samajh raha hoon…" : flowMic ? "Tap karein, phir fn dabaa ke boliye (Wispr Flow)" : "Dabaa ke rakhiye aur boliye"}
               </div>
               <div className="meter" aria-hidden><div className="meter-fill" style={{ width: `${Math.round(level * 100)}%` }} /></div>
               {listening && lowVolume && <div className="low-vol">Phone paas laake boliye</div>}
