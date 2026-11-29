@@ -1,5 +1,7 @@
 services:
   munim:
+    # Pulls the ready-made image; builds from this folder if it can't.
+    image: ghcr.io/mrshubhamjha/munim:latest
     build: .
     ports: ["3000:3000"]
     environment:
