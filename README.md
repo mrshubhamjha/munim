@@ -67,6 +67,8 @@ No `.env` file or keys are needed. On first start, Munim seeds a demo shop, **Sh
 | `RATE_LIMIT_PER_DAY` | Wispr/LLM requests per day in total | `1000` |
 | `DEMO_MODE` | `per_visitor` gives every visitor a private copy of the demo shop (a cookie picks `data/demos/<id>.db`; unused copies are deleted after 7 days). The live link uses this so judges don't see each other's entries | One shared ledger in `data/munim.db` |
 | `PORT` | HTTP port (hosting platforms set this) | `3000` |
+| `DB_PATH` | Where the SQLite file lives | `data/munim.db` |
+| `WISPR_API_URL`, `SARVAM_API_URL` | Endpoint overrides, for tests or a proxy | The official endpoints |
 
 Copy `.env.example` to `.env` to set them. `.env` is git-ignored.
 
