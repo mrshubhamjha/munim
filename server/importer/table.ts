@@ -93,7 +93,14 @@ export function parseTable(rows: Cell[][], format: ImportFormat): ParsedFile {
     const r = rows[i];
     const name = String(cell(r, C.name) ?? "").replace(/\s+/g, " ").trim();
     if (/^(grand )?total$/i.test(name)) {
-      expected = { credit: Math.abs(money(r, C.get)?.value ?? money(r, C.gave)?.value ?? 0), payment: Math.abs(money(r, C.give)?.value ?? money(r, C.got)?.value ?? 0) };
+      const g = money(r, C.get) ?? money(r, C.gave);
+      const v = money(r, C.give) ?? money(r, C.got);
+      if (g || v) expected = { credit: Math.abs(g?.value ?? 0), payment: Math.abs(v?.value ?? 0) };
+      else {
+        // One signed "Closing Balance" total: the net due (Cr or negative = net advance).
+        const b = money(r, C.balance) ?? money(r, C.amount);
+        if (b) expected = b.side === "cr" || b.value < 0 ? { credit: 0, payment: Math.abs(b.value) } : { credit: Math.abs(b.value), payment: 0 };
+      }
       continue;
     }
     if (!name) continue;

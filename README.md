@@ -21,6 +21,8 @@ Built for the Scaler × Wispr Flow "India Runs on Voice" hackathon (Livelihoods 
    - Phone contacts (.vcf) to add customers with numbers
    - **A photo of a paper khata page**, read by Claude vision (needs `LLM_API_KEY`)
 
+   Ready-made sample files to try (fake data) are in [`demo-files/`](demo-files): a Khatabook-style Customer List PDF, an app-style balance Excel and a shop's own Excel of dated entries.
+
    It detects the columns (Name, Phone, You'll Get / You'll Give, Balance Dr/Cr, Date + Amount + Type, You Gave / You Got, Hindi headings), shows a preview checked against the file's own total, and imports with one tap. Existing customers are matched by phone or name, the same file can't be imported twice, and **Undo import** removes it all. **Export** downloads customers and entries as CSV that opens in Excel and imports back.
 7. Paste a bank's UPI SMS (or tap **Simulate UPI payment**). Munim matches it to the customer, clears the due and ignores a UTR it has already recorded.
 

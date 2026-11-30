@@ -173,3 +173,22 @@ describe("more formats", () => {
     expect(() => photoResult({ kind: "balances", readable: false, page_total: null, rows: [] })).toThrow(/photo/);
   });
 });
+
+describe("demo files", () => {
+  const demo = (f: string) => new Uint8Array(fs.readFileSync(path.join(__dirname, "..", "..", "demo-files", f)));
+  it("Khatabook demo PDF: 12 customers, totals match", async () => {
+    const r = await parseImportFile("k.pdf", demo("khatabook-customer-list.pdf"));
+    expect(r.rows).toHaveLength(12);
+    expect(r.expected).toEqual({ credit: 10925.5, payment: 450 });
+  });
+  it("balance Excel with a single Closing Balance total", async () => {
+    const r = await parseImportFile("b.xlsx", demo("okcredit-balances.xlsx"));
+    expect(r.rows).toHaveLength(5);
+    expect(r.expected).toEqual({ credit: 17400, payment: 0 });
+  });
+  it("entries Excel", async () => {
+    const r = await parseImportFile("e.xlsx", demo("udhaar-entries.xlsx"));
+    expect(r.kind).toBe("transactions");
+    expect(r.rows).toHaveLength(7);
+  });
+});
