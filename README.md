@@ -4,7 +4,7 @@
 
 Built for the Scaler × Wispr Flow "India Runs on Voice" hackathon (Livelihoods and small business).
 
-- 🎥 Demo video: _coming soon (YouTube link)_
+- 🎥 Demo video (3 min): **https://youtu.be/IT0ptqhqMfM**
 - 🌐 Live link: **https://munim-production-a40457a9.up.railway.app** (open in Chrome; try "⌨️ Type karein" or hold the mic)
 
 ## What it does
