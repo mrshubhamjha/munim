@@ -34,6 +34,12 @@ const WORDS: Record<string, string> = {
   // English loanwords used in both
   customer: "कस्टमर", reminder: "रिमाइंडर", entry: "एंट्री", number: "नंबर", skip: "स्किप", save: "सेव",
   payment: "पेमेंट", clear: "क्लियर", advance: "एडवांस", total: "टोटल", sms: "एसएमएस", amount: "अमाउंट", upi: "यूपीआई",
+  // bills, payments and common kirana items
+  bill: "बिल", qr: "क्यूआर", pay: "पे", scan: "स्कैन", link: "लिंक", app: "ऐप",
+  kilo: "किलो", gram: "ग्राम", litre: "लीटर", packet: "पैकेट", dozen: "दर्जन", aadha: "आधा", adha: "आधा", pav: "पाव", dedh: "डेढ़",
+  tamatar: "टमाटर", kanda: "कांदा", pyaz: "प्याज़", pyaaz: "प्याज़", aloo: "आलू", doodh: "दूध", aata: "आटा", atta: "आटा",
+  cheeni: "चीनी", chawal: "चावल", dal: "दाल", daal: "दाल", tel: "तेल", anda: "अंडा", ande: "अंडे", maggi: "मैगी", sabun: "साबुन",
+  chai: "चाय", patti: "पत्ती", namak: "नमक", bread: "ब्रेड", biscuit: "बिस्किट", saaman: "सामान", samaan: "सामान",
   // hands-free prompts
   hands: "हैंड्स", free: "फ्री", chalu: "चालू", band: "बंद", munim: "मुनीम", bolkar: "बोलकर", mhanun: "म्हणून",
   // common name parts and titles

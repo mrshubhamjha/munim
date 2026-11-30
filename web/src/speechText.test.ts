@@ -24,3 +24,10 @@ describe("phone numbers in speech", () => {
     expect(toDevanagariSpeech("Ramesh ka number 98111 22233 hai.")).toContain("9 8 1 1 1, 2 2 2 3 3");
   });
 });
+
+describe("bill words in speech", () => {
+  it("says bill, QR, pay and kirana items properly", async () => {
+    const { toDevanagariSpeech } = await import("./speechText");
+    expect(toDevanagariSpeech("Ramesh ka bill: aadha kilo Tamatar 30, aadha kilo Kanda 50. QR se pay karein")).toBe("रमेश का बिल: आधा किलो टमाटर 30, आधा किलो कांदा 50. क्यूआर से पे करें");
+  });
+});
