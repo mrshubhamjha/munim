@@ -13,7 +13,7 @@ export { parseKhatabookPages, pdfPages, looksLikeKhatabook, mergeRuns } from "./
 export { parsePdfTable } from "./pdftable";
 export { parseTallyXml, decodeText } from "./tally";
 export { parseVcf } from "./vcf";
-export { createPhotoReader, photoResult, type PhotoReader } from "./photo";
+export { createPhotoReader, createGeminiPhotoReader, photoResult, type PhotoReader } from "./photo";
 
 export const MAX_IMPORT_BYTES = 5 * 1024 * 1024;
 
@@ -64,7 +64,7 @@ export async function parseImportFile(fileName: string, data: Uint8Array, photo:
   }
   const img = imageType(data);
   if (img) {
-    if (!photo) throw new ImportError("Khata ki photo padhne ke liye LLM_API_KEY chahiye. Abhi PDF, Excel ya CSV bhejein.");
+    if (!photo) throw new ImportError("Khata ki photo padhne ke liye GEMINI_API_KEY ya LLM_API_KEY chahiye. Abhi PDF, Excel ya CSV bhejein.");
     return photo(Buffer.from(data).toString("base64"), img);
   }
   if (/\.(heic|heif)$/i.test(fileName)) throw new ImportError("HEIC photo hai. Camera setting 'Most Compatible' (JPEG) karke photo lein.");

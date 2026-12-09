@@ -19,7 +19,7 @@ Built for the Scaler × Wispr Flow "India Runs on Voice" hackathon (Livelihoods 
    - Excel (.xlsx and old .xls) and CSV from any app or a hand-made sheet
    - Tally masters XML (customers under *Sundry Debtors*, Tally's negative = debit = udhaar)
    - Phone contacts (.vcf) to add customers with numbers
-   - **A photo of a paper khata page**, read by Claude vision (needs `LLM_API_KEY`)
+   - **A photo of a paper khata page**, read by Google Gemini (`GEMINI_API_KEY`, free key at aistudio.google.com/apikey) or Claude vision (`LLM_API_KEY`)
 
    Ready-made sample files to try (fake data) are in [`demo-files/`](demo-files): a Khatabook-style Customer List PDF, an app-style balance Excel and a shop's own Excel of dated entries.
 
@@ -64,7 +64,9 @@ No `.env` file or keys are needed. On first start, Munim seeds a demo shop, **Sh
 | `SARVAM_SPEAKER` | Sarvam voice name (e.g. `shubh`, `priya`, `ritu`, `aditya`) | Sarvam's default (`shubh`) |
 | `LLM_API_KEY` | Anthropic API key, used only when the rule parser is unsure | Rule-based parser only (it handles the whole core flow) |
 | `LLM_MODEL` | Claude model for the LLM fallback | `claude-haiku-5-5` |
-| `LLM_VISION_MODEL` | Claude model that reads photos of a paper khata (Import) | `claude-opus-5-5` |
+| `GEMINI_API_KEY` | Google Gemini key that reads photos of a paper khata (Import); used first if set | Photo import shows "key chahiye" (unless `LLM_API_KEY` is set) |
+| `GEMINI_VISION_MODEL` | Gemini model for khata photos | `gemini-3.5-flash` |
+| `LLM_VISION_MODEL` | Claude model that reads photos of a paper khata (Import), when no Gemini key | `claude-opus-5-5` |
 | `RATE_LIMIT_PER_MINUTE` | Wispr/LLM requests per minute per IP | `20` |
 | `RATE_LIMIT_PER_DAY` | Wispr/LLM requests per day in total | `1000` |
 | `DEMO_MODE` | `per_visitor` gives every visitor a private copy of the demo shop (a cookie picks `data/demos/<id>.db`; unused copies are deleted after 7 days). The live link uses this so judges don't see each other's entries | One shared ledger in `data/munim.db` |

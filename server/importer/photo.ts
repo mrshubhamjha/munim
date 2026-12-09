@@ -26,7 +26,7 @@ export const KhataPageSchema = z.object({
   readable: z.boolean(),
 });
 
-const SYSTEM = `You read photos of handwritten credit ledgers (khata / bahi-khata) from Indian kirana shops.
+export const SYSTEM = `You read photos of handwritten credit ledgers (khata / bahi-khata) from Indian kirana shops.
 Writing may be Hindi, Marathi or English, in Devanagari or Roman script, with Indian or Western digits.
 Return every customer line you can see, top to bottom.
 - name: as written; write it in Roman script if it is Devanagari, keeping it recognisable (रमेश → Ramesh).
@@ -97,4 +97,84 @@ export function photoResult(page: z.infer<typeof KhataPageSchema>): ParsedFile {
   // A written page total is checked only on a simple "who owes what" page.
   const expected = page.page_total != null && page.kind === "balances" && rows.every((r) => r.type !== "payment") ? { credit: page.page_total, payment: 0 } : null;
   return { format: "photo", kind: page.kind, rows, as_of: null, expected, warnings };
+}
+
+/** KhataPageSchema as JSON Schema, for Gemini's structured output. */
+const STR_OR_NULL = { type: ["string", "null"] };
+export const GEMINI_SCHEMA = {
+  type: "object",
+  properties: {
+    kind: { type: "string", enum: ["balances", "transactions"] },
+    rows: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          name: { type: "string" },
+          phone: STR_OR_NULL,
+          type: { type: ["string", "null"], enum: ["credit", "payment", null] },
+          amount: { type: "number" },
+          date: STR_OR_NULL,
+          note: STR_OR_NULL,
+          unsure: { type: "boolean" },
+        },
+        required: ["name", "phone", "type", "amount", "date", "note", "unsure"],
+      },
+    },
+    page_total: { type: ["number", "null"] },
+    readable: { type: "boolean" },
+  },
+  required: ["kind", "rows", "page_total", "readable"],
+};
+
+export const GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/interactions";
+
+type GeminiInteraction = {
+  status?: string;
+  steps?: { type?: string; content?: { type?: string; text?: string }[] }[];
+};
+
+/**
+ * The same khata reader on Google Gemini (GEMINI_API_KEY), via the Interactions
+ * REST API with a JSON response schema. store: false, so Google keeps no copy of the page.
+ */
+export function createGeminiPhotoReader(apiKey: string, model: string, fetchImpl: typeof fetch = fetch): PhotoReader {
+  return async (imageBase64, mediaType) => {
+    let res: Response;
+    try {
+      res = await fetchImpl(GEMINI_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey, "Api-Revision": "2026-05-20" },
+        body: JSON.stringify({
+          model,
+          store: false,
+          input: [
+            { type: "text", text: SYSTEM },
+            { type: "image", data: imageBase64, mime_type: mediaType },
+            { type: "text", text: "Read this khata page." },
+          ],
+          response_format: { type: "text", mime_type: "application/json", schema: GEMINI_SCHEMA },
+        }),
+        signal: AbortSignal.timeout(90_000),
+      });
+    } catch {
+      throw new ImportError("Photo padhne mein dikkat. Dobara koshish karein.");
+    }
+    if (res.status === 400 || res.status === 401 || res.status === 403) {
+      const body = await res.text().catch(() => "");
+      if (/API_KEY|api key|PERMISSION_DENIED/i.test(body) || res.status !== 400) throw new ImportError("GEMINI_API_KEY galat hai, photo nahi padh sakte.");
+      throw new ImportError(`Photo padhne mein dikkat (${res.status}). Dobara koshish karein.`);
+    }
+    if (res.status === 429) throw new ImportError("Abhi bahut requests hain, thodi der baad photo bhejein.");
+    if (!res.ok) throw new ImportError(`Photo padhne mein dikkat (${res.status}). Dobara koshish karein.`);
+    const data = await res.json().catch(() => null) as GeminiInteraction | null;
+    if (!data || (data.status && data.status !== "completed")) throw new ImportError("Yeh photo padhi nahi ja sakti.");
+    const text = (data.steps ?? []).filter((st) => st.type === "model_output")
+      .flatMap((st) => st.content ?? []).filter((c) => c.type === "text" && c.text).map((c) => c.text).join("");
+    let json: unknown;
+    try { json = JSON.parse(text); } catch { json = null; }
+    const parsed = KhataPageSchema.safeParse(json);
+    if (!parsed.success) throw new ImportError("Photo se saaf list nahi bani. Seedhi aur roshni mein photo lein.");
+    return photoResult(parsed.data);
+  };
 }

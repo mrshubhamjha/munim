@@ -111,12 +111,12 @@ export function ImportExport({ refresh, photo }: { refresh: () => Promise<void>;
             <b>OkCredit, Vyapar, Excel:</b> PDF report, Excel (.xlsx / .xls) ya CSV. Columns jaise Name, Phone, You'll Get / You'll Give, Balance (Dr/Cr), ya Date + Amount + Type khud pehchaane jaate hain.<br />
             <b>Tally:</b> Export → Masters (XML) — Sundry Debtors customers ban jaate hain.<br />
             <b>Phone contacts (.vcf):</b> naam aur number se customers.<br />
-            <b>Kaagaz ka khata:</b> page ki photo kheenchiye{photo ? "" : " (LLM_API_KEY chahiye)"}.
+            <b>Kaagaz ka khata:</b> page ki photo kheenchiye{photo ? "" : " (GEMINI_API_KEY chahiye)"}.
           </div>
           <input ref={input} type="file" accept=".pdf,.csv,.txt,.xlsx,.xls,.xml,.vcf,.jpg,.jpeg,.png,.webp,application/pdf,text/csv,text/vcard,text/x-vcard,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/xml,image/*" onChange={pick} hidden aria-label="Import file" />
           <input ref={camera} type="file" accept="image/*" capture="environment" onChange={pick} hidden aria-label="Khata photo" />
           <button className="btn primary" disabled={busy} onClick={() => input.current?.click()}>{busy ? "Padh raha hoon…" : "File chuniye (PDF / Excel / CSV / XML / VCF)"}</button>
-          <button className="btn" disabled={busy || !photo} onClick={() => camera.current?.click()} title={photo ? "" : "LLM_API_KEY set nahi hai"}>📷 Khata ki photo{photo ? "" : " (key chahiye)"}</button>
+          <button className="btn" disabled={busy || !photo} onClick={() => camera.current?.click()} title={photo ? "" : "GEMINI_API_KEY set nahi hai"}>📷 Khata ki photo{photo ? "" : " (key chahiye)"}</button>
           {error && <div className="notice warn" role="alert">{error}</div>}
         </section>
 

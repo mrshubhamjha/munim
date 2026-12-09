@@ -154,7 +154,7 @@ describe("more formats", () => {
 
   it("a photo needs the photo reader (LLM key)", async () => {
     const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 0, 0, 0]);
-    await expect(parseImportFile("khata.jpg", jpeg)).rejects.toThrow(/LLM_API_KEY/);
+    await expect(parseImportFile("khata.jpg", jpeg)).rejects.toThrow(/GEMINI_API_KEY/);
     const r = await parseImportFile("khata.jpg", jpeg, async (b64, type) => {
       expect(type).toBe("image/jpeg");
       expect(b64.length).toBeGreaterThan(0);
