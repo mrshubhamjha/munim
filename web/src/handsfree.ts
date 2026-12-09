@@ -15,9 +15,13 @@ export function stripWakeWord(text: string): string | null {
 
 const STOP = /^(band\s*(karo|kar\s*do|ho\s*jao)?|bas(\s*karo)?|ruk\s*jao|so\s*jao|stop|chup|बंद\s*करो|बस|रुक\s*जाओ)[\s.!।]*$/iu;
 
-/** "Munim, band karo" / "bas" / "stop": leave hands-free mode. */
+// "Hands free off", "handsfree band karo", "Wispr band karo", "Munim band karo" (anywhere in the sentence).
+const OFF = /(?<![\p{L}\p{M}])(hands?[\s-]*free|handsfree|हैंड्स?\s*-?\s*फ्री|wispr|whisper|munim|muneem|recording)\s*(off|of|band|bandh|stop|बंद)(\s*(karo|kar\s*do|kijiye|ho\s*jao|करो|कर\s*दो))?(?![\p{L}\p{M}])/iu;
+
+/** "Munim, band karo" / "bas" / "stop" / "hands free off": leave hands-free mode. */
 export function isStopPhrase(command: string): boolean {
-  return STOP.test(command.trim());
+  const t = command.trim();
+  return STOP.test(t) || OFF.test(t);
 }
 
 // "Wispr" as recognisers write it: starts the Wispr Flow app (local Mac bridge).

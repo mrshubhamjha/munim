@@ -34,3 +34,12 @@ describe("Wispr bridge phrases", () => {
     expect(stripDone("Ramesh ne 120 ka saaman liya")).toBe("Ramesh ne 120 ka saaman liya");
   });
 });
+
+describe("turning hands-free off by voice", () => {
+  it.each(["Hands free off", "Hands-free off.", "handsfree band karo", "hands free band kar do", "Wispr band karo", "Okay, hands free off.", "Munim band karo", "bas", "हैंड्स फ्री बंद करो"])("%s", (t) => {
+    expect(isStopPhrase(t)).toBe(true);
+  });
+  it.each(["Ramesh ne 120 ka saaman liya", "Sunita ka hisaab band karo nahi", "Pinky ne free mein liya"])("not: %s", (t) => {
+    expect(isStopPhrase(t)).toBe(false);
+  });
+});

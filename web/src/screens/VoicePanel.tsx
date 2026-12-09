@@ -626,7 +626,7 @@ export function VoicePanel({ lang, engine, onChanged, wisprBridge = false }: { l
         {notice && <div className="notice small">{notice}</div>}
 
         <div className="transcript" aria-live="polite">
-          {wisprListening ? <span className="wispr-live">● Wispr Flow sun raha hai… boliye, rukte hi bhej denge</span> : shownTranscript ? <>“{shownTranscript}”</> : handsFree ? <span className="muted">{wisprBridge ? "Wispr Flow se bas boliye" : "Bas boliye: “Munim, Ramesh ne 120 ka saaman liya”"}</span> : !used ? null : <span className="muted">Box mein Wispr Flow se boliye</span>}
+          {wisprListening ? <span className="wispr-live">● Wispr Flow sun raha hai… boliye, rukte hi bhej denge · band: “hands free off”</span> : shownTranscript ? <>“{shownTranscript}”</> : handsFree ? <span className="muted">{wisprBridge ? "Wispr Flow se bas boliye" : "Bas boliye: “Munim, Ramesh ne 120 ka saaman liya”"}</span> : !used ? null : <span className="muted">Box mein Wispr Flow se boliye</span>}
         </div>
 
         {!used && !step && !listening && (
@@ -647,7 +647,7 @@ export function VoicePanel({ lang, engine, onChanged, wisprBridge = false }: { l
           {(listening || busy || handsFree) && (
             <div className="composer-status">
               <span>{handsFree
-                ? (busy ? "Samajh raha hoon…" : listening ? "Hands-free: “Munim, …” boliye" : "Bol raha hoon…")
+                ? (busy ? "Samajh raha hoon…" : wisprBridge ? (wisprListening ? "Wispr Flow sun raha hai" : "Wispr Flow likh raha hai…") : listening ? "Hands-free: “Munim, …” boliye" : "Bol raha hoon…")
                 : listening ? (toggleMode.current ? "Sun raha hoon… rokne ke liye tap" : "Sun raha hoon… chhodiye") : "Samajh raha hoon…"}</span>
               <div className="meter" aria-hidden><div className="meter-fill" style={{ width: `${Math.round(level * 100)}%` }} /></div>
               {listening && lowVolume && <div className="low-vol">Phone paas laake boliye</div>}
@@ -656,7 +656,7 @@ export function VoicePanel({ lang, engine, onChanged, wisprBridge = false }: { l
           <div className="composer-tools">
             <span className="composer-hint">{handsFree
               ? wisprBridge
-                ? <><b>Hands-free + Wispr Flow:</b> bas boliye. Rukte hi Wispr likh dega aur Munim bhej dega. Band karne ke liye button dabaiye ya “Munim band karo”.</>
+                ? <><b>Hands-free + Wispr Flow:</b> bas boliye. Rukte hi Wispr likh dega aur Munim bhej dega. Band karne ke liye boliye: “hands free off”.</>
                 : <><b>Hands-free chalu:</b> koi button nahi. “Munim” bolkar apni baat boliye.</>
               : <><b>Wispr Flow</b> se boliye: box mein click karke <kbd>fn</kbd> dabaaiye, apne aap bhej denge.</>}</span>
             {hasBrowserSpeech && (
