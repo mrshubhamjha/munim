@@ -289,7 +289,8 @@ export function createApp(ledger: DB | CtxProvider, config: AppConfig = readConf
   // Insights tab: sales, udhaar and recovery over time (range = 30 or 90 days).
   app.get("/api/insights", (req, res) => {
     const { db, store } = provider.get(req);
-    const range = Number(req.query.days) || 90;
+    const q = req.query as Record<string, string | undefined>;
+    const range = q.from || q.to ? { from: q.from ?? null, to: q.to ?? null } : Number(q.days) || 90;
     res.json(computeInsights(db, store.customers(), range));
   });
 

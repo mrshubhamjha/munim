@@ -13,7 +13,7 @@ import { go } from "../App";
 interface DayPoint { date: string; sales: number; cash: number; upi: number; udhaar: number; recovered: number; outstanding: number; bills: number }
 interface MonthPoint { month: string; label: string; sales: number; udhaar: number; recovered: number; partial: boolean }
 interface InsightsData {
-  range_days: number; days: DayPoint[]; months: MonthPoint[];
+  range_days: number; from: string; to: string; month_days: { date: string; sales: number }[]; days: DayPoint[]; months: MonthPoint[];
   weekdays: { day: string; avg_sales: number }[];
   split: { cash: number; upi: number; udhaar: number };
   top_items: { name: string; count: number; amount: number }[];
@@ -105,15 +105,37 @@ function Delta({ now, prev, upIsGood, days, prevLabel }: { now: number; prev: nu
   );
 }
 
-function Spark({ values, w = 120, h = 32 }: { values: number[]; w?: number; h?: number }) {
-  const max = Math.max(1, ...values);
-  const pts = values.map((v, i) => `${(i / Math.max(1, values.length - 1)) * (w - 4) + 2},${h - 2 - (v / max) * (h - 6)}`).join(" ");
-  const last = values.length ? pts.split(" ").pop()!.split(",").map(Number) : [0, 0];
+/* --------------------- this month, day by day (hero tile) ------------------- */
+
+function MonthColumns({ days }: { days: { date: string; sales: number }[] }) {
+  const [ref, w] = useWidth<HTMLDivElement>();
+  const [hover, setHover] = useState<number | null>(null);
+  const today = days.length - 1;
+  const h = 120, pb = 18, pt = 16, ih = h - pt - pb;
+  const total = Math.max(days.length, 1);
+  const band = w / total, bw = Math.max(3, Math.min(14, band - 3));
+  const max = Math.max(1, ...days.map((d) => d.sales));
+  const y = (v: number) => pt + ih - (v / max) * ih;
+  const best = days.reduce((b, d, i) => (d.sales > days[b].sales ? i : b), 0);
+  const hd = hover != null ? days[hover] : null;
   return (
-    <svg className="viz-spark" width={w} height={h} viewBox={`0 0 ${w} ${h}`} aria-hidden>
-      <polyline points={pts} fill="none" stroke="var(--viz-muted)" strokeWidth="1.5" strokeLinejoin="round" strokeLinecap="round" />
-      <circle cx={last[0]} cy={last[1]} r="3.5" fill="var(--viz-sales)" stroke="var(--viz-surface)" strokeWidth="2" />
-    </svg>
+    <div ref={ref} className="viz-plot viz-month">
+      <svg width={w} height={h} role="img" aria-label={`Pichhle ${days.length} din ki rozana bikri`}>
+        <line x1={0} x2={w} y1={y(0)} y2={y(0)} className="viz-grid" />
+        {days.map((d, i) => {
+          const x0 = band * i + (band - bw) / 2, top = y(d.sales), bot = y(0), rr = Math.min(3, Math.max(0, (bot - top) / 2));
+          return (
+            <g key={d.date} tabIndex={0} onPointerEnter={() => setHover(i)} onPointerLeave={() => setHover(null)} onFocus={() => setHover(i)} onBlur={() => setHover(null)} className={hover === i ? "viz-hot" : ""}>
+              <rect x={band * i} y={pt} width={band} height={ih} fill="transparent" />
+              {d.sales > 0 && <path d={`M${x0},${bot}V${top + rr}Q${x0},${top} ${x0 + rr},${top}H${x0 + bw - rr}Q${x0 + bw},${top} ${x0 + bw},${top + rr}V${bot}Z`} fill={i === today ? "var(--viz-muted)" : "var(--viz-sales)"} />}
+              {(i === 0 || i === today || (today - i) % 7 === 0) && i > 1 && today - i !== 1 || i === 0 ? <text x={x0 + bw / 2} y={h - 4} className="viz-axis" textAnchor={i === 0 ? "start" : i === today ? "end" : "middle"}>{i === today ? "aaj" : dayLabel(d.date)}</text> : null}
+            </g>
+          );
+        })}
+        {days[best].sales > 0 && <text x={Math.min(band * best + band / 2, w - 30)} y={y(days[best].sales) - 4} className="viz-label" textAnchor="middle">{compact(days[best].sales)}</text>}
+      </svg>
+      <Tooltip tip={hd ? { x: Math.min(band * hover! + band, w - 160), y: 0, title: `${weekdayOf(hd.date)}, ${dayLabel(hd.date)}${hover === today ? " (aaj, ab tak)" : ""}`, rows: [{ key: "sales", label: "bikri", value: inr(hd.sales) }] } : null} />
+    </div>
   );
 }
 
@@ -122,18 +144,17 @@ function Spark({ values, w = 120, h = 32 }: { values: number[]; w?: number; h?: 
 function DailySales({ days }: { days: DayPoint[] }) {
   const [ref, w] = useWidth<HTMLDivElement>();
   const [hover, setHover] = useState<number | null>(null);
-  const h = 220, pl = 48, pr = 12, pt = 14, pb = 26;
+  const h = 220, pl = 48, pr = 64, pt = 14, pb = 26;
   const iw = w - pl - pr, ih = h - pt - pb;
-  const max = Math.max(...days.map((d) => d.sales), 1);
-  const yt = ticks(max), ymax = yt[yt.length - 1];
+  const avgMax = Math.max(1, ...days.map((_, i) => { const s = days.slice(Math.max(0, i - 6), i + 1); return s.reduce((a, d) => a + d.sales, 0) / s.length; }));
+  const yt = ticks(avgMax), ymax = yt[yt.length - 1];
   const x = (i: number) => pl + (days.length < 2 ? iw / 2 : (i / (days.length - 1)) * iw);
   const y = (v: number) => pt + ih - (v / ymax) * ih;
-  const line = days.map((d, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(d.sales).toFixed(1)}`).join("");
-  const area = `${line}L${x(days.length - 1)},${y(0)}L${x(0)},${y(0)}Z`;
-  // 7-day average (the trend under the daily wiggle)
+  // One clean line: the 7-day average (each day's exact number is in the tooltip and the table).
   const avg = days.map((_, i) => { const s = days.slice(Math.max(0, i - 6), i + 1); return s.reduce((a, d) => a + d.sales, 0) / s.length; });
   const avgLine = avg.map((v, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join("");
-  const peak = days.reduce((b, d, i) => (d.sales > days[b].sales ? i : b), 0);
+  const area = `${avgLine}L${x(days.length - 1)},${y(0)}L${x(0)},${y(0)}Z`;
+  const lastI = days.length - 1;
   const step = Math.max(1, Math.ceil(days.length / Math.max(3, Math.floor(iw / 80))));
   const onMove = (e: React.PointerEvent<SVGRectElement>) => {
     const r = e.currentTarget.getBoundingClientRect();
@@ -142,21 +163,20 @@ function DailySales({ days }: { days: DayPoint[] }) {
   };
   const hd = hover != null ? days[hover] : null;
   const tip: Tip = hd ? { x: Math.min(x(hover!) + 12, w - 190), y: 8, title: `${weekdayOf(hd.date)}, ${dayLabel(hd.date)}`, rows: [
-    { key: "sales", label: "kul bikri", value: inr(hd.sales) },
     { key: "avg", label: "7 din ka average", value: inr(avg[hover!]), line: true },
+    { key: "sales", label: "us din ki bikri", value: inr(hd.sales) },
     { key: "split-upi", label: "UPI", value: inr(hd.upi) }, { key: "split-cash", label: "cash", value: inr(hd.cash) }, { key: "udhaar", label: "udhaar", value: inr(hd.udhaar) },
   ] } : null;
   return (
     <div ref={ref} className="viz-plot">
-      <svg width={w} height={h} role="img" aria-label={`Rozana bikri, ${days.length} din. Sabse zyada ${inr(days[peak].sales)} on ${dayLabel(days[peak].date)}.`}>
+      <svg width={w} height={h} role="img" aria-label={`Rozana bikri ka 7 din ka average, ${days.length} din. Abhi ${inr(avg[lastI])} rozana.`}>
         {yt.map((t) => <g key={t}><line x1={pl} x2={w - pr} y1={y(t)} y2={y(t)} className="viz-grid" /><text x={pl - 8} y={y(t) + 4} className="viz-axis" textAnchor="end">{compact(t)}</text></g>)}
         {days.map((d, i) => i % step === 0 && <text key={d.date} x={x(i)} y={h - 8} className="viz-axis" textAnchor="middle">{dayLabel(d.date)}</text>)}
         <path d={area} fill="var(--viz-sales)" opacity="0.1" />
-        <path d={line} fill="none" stroke="var(--viz-sales)" strokeWidth="1.5" strokeOpacity="0.55" strokeLinejoin="round" />
         <path d={avgLine} fill="none" stroke="var(--viz-sales)" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
-        <circle cx={x(peak)} cy={y(days[peak].sales)} r="4" fill="var(--viz-sales)" stroke="var(--viz-surface)" strokeWidth="2" />
-        <text x={Math.min(x(peak), w - pr - 4)} y={y(days[peak].sales) - 10} className="viz-label" textAnchor={x(peak) > w - 120 ? "end" : "middle"}>{inr(days[peak].sales)}</text>
-        {hd && <><line x1={x(hover!)} x2={x(hover!)} y1={pt} y2={pt + ih} className="viz-cross" /><circle cx={x(hover!)} cy={y(hd.sales)} r="4" fill="var(--viz-sales)" stroke="var(--viz-surface)" strokeWidth="2" /></>}
+        <circle cx={x(lastI)} cy={y(avg[lastI])} r="4" fill="var(--viz-sales)" stroke="var(--viz-surface)" strokeWidth="2" />
+        <text x={x(lastI) + 8} y={y(avg[lastI]) + 4} className="viz-label">{compact(avg[lastI])}</text>
+        {hd && <><line x1={x(hover!)} x2={x(hover!)} y1={pt} y2={pt + ih} className="viz-cross" /><circle cx={x(hover!)} cy={y(avg[hover!])} r="4" fill="var(--viz-sales)" stroke="var(--viz-surface)" strokeWidth="2" /></>}
         <rect x={pl} y={pt} width={iw} height={ih} fill="transparent" onPointerMove={onMove} onPointerLeave={() => setHover(null)} tabIndex={0}
           onKeyDown={(e) => { if (e.key === "ArrowRight") setHover((v) => Math.min(days.length - 1, (v ?? -1) + 1)); if (e.key === "ArrowLeft") setHover((v) => Math.max(0, (v ?? days.length) - 1)); }} onBlur={() => setHover(null)} />
       </svg>
@@ -312,16 +332,81 @@ function TopItems({ items }: { items: { name: string; count: number; amount: num
   );
 }
 
+/* -------------------------------- date range ------------------------------- */
+
+type Range = { key: string; label: string; from: string; to: string };
+
+const istToday = () => new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
+const addDays = (d: string, n: number) => new Date(Date.parse(d + "T00:00:00Z") + n * 86_400_000).toISOString().slice(0, 10);
+function presets(): Range[] {
+  const t = istToday();
+  const monthStart = t.slice(0, 8) + "01";
+  const prevEnd = addDays(monthStart, -1), prevStart = prevEnd.slice(0, 8) + "01";
+  return [
+    { key: "7", label: "Pichhle 7 din", from: addDays(t, -6), to: t },
+    { key: "30", label: "Pichhle 30 din", from: addDays(t, -29), to: t },
+    { key: "90", label: "Pichhle 90 din", from: addDays(t, -89), to: t },
+    { key: "month", label: "Is mahina", from: monthStart, to: t },
+    { key: "prev", label: "Pichhla mahina", from: prevStart, to: prevEnd },
+  ];
+}
+const rangeText = (r: Range) => r.key === "custom" ? `${dayLabel(r.from)} – ${dayLabel(r.to)}` : r.label;
+
+function DateRange({ value, onChange }: { value: Range; onChange: (r: Range) => void }) {
+  const [open, setOpen] = useState(false);
+  const [from, setFrom] = useState(value.from), [to, setTo] = useState(value.to);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: PointerEvent) => { if (box.current && !box.current.contains(e.target as Node)) setOpen(false); };
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
+    document.addEventListener("pointerdown", close); document.addEventListener("keydown", esc);
+    return () => { document.removeEventListener("pointerdown", close); document.removeEventListener("keydown", esc); };
+  }, [open]);
+  const t = istToday();
+  return (
+    <div className="viz-range" ref={box}>
+      <button className="viz-range-btn" aria-haspopup="dialog" aria-expanded={open} onClick={() => { setFrom(value.from); setTo(value.to); setOpen((o) => !o); }}>
+        <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><rect x="3.5" y="5" width="17" height="15" rx="2" /><path d="M3.5 10h17M8 3v4m8-4v4" /></svg>
+        <span>{rangeText(value)}</span>
+        {value.key !== "custom" && <span className="viz-range-dates">{dayLabel(value.from)} – {dayLabel(value.to)}</span>}
+        <span aria-hidden>▾</span>
+      </button>
+      {open && (
+        <div className="viz-range-pop" role="dialog" aria-label="Tareekh chuniye">
+          {presets().map((p) => (
+            <button key={p.key} className="viz-range-row" aria-pressed={value.key === p.key} onClick={() => { onChange(p); setOpen(false); }}>
+              <span className="viz-range-check" aria-hidden>{value.key === p.key ? "✓" : ""}</span>{p.label}<span className="viz-range-sub">{dayLabel(p.from)} – {dayLabel(p.to)}</span>
+            </button>
+          ))}
+          <form className="viz-range-custom" onSubmit={(e) => { e.preventDefault(); if (from && to && from <= to) { onChange({ key: "custom", label: "Apni tareekh", from, to }); setOpen(false); } }}>
+            <div className="viz-range-label">Apni tareekh</div>
+            <div className="viz-range-inputs">
+              <label>Se<input type="date" value={from} max={to || t} onChange={(e) => setFrom(e.target.value)} /></label>
+              <label>Tak<input type="date" value={to} min={from} max={t} onChange={(e) => setTo(e.target.value)} /></label>
+            </div>
+            <button className="btn primary" disabled={!from || !to || from > to}>Dikhaiye</button>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+}
+
 /* ---------------------------------- screen --------------------------------- */
 
 export function Insights({ state, refresh }: { state: AppState; refresh: () => Promise<void> }) {
-  const [range, setRange] = useState<30 | 90>(90);
+  const [range, setRange] = useState<Range>(() => {
+    try { const saved = JSON.parse(localStorage.getItem("munim.insightsRange") || "null"); const p = presets().find((x) => x.key === saved?.key); if (p) return p; if (saved?.key === "custom" && saved.from && saved.to) return saved; } catch { /* default */ }
+    return presets()[2];
+  });
+  const pick = (r: Range) => { setRange(r); try { localStorage.setItem("munim.insightsRange", JSON.stringify(r)); } catch { /* private mode */ } };
   const [data, setData] = useState<InsightsData | null>(null);
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  const load = useCallback(async (r: number) => {
+  const load = useCallback(async (r: Range) => {
     setLoading(true);
-    try { setData(await api.get<InsightsData>(`/api/insights?days=${r}`)); setErr(null); }
+    try { setData(await api.get<InsightsData>(`/api/insights?from=${r.from}&to=${r.to}`)); setErr(null); }
     catch (e) { setErr((e as Error).message); }
     finally { setLoading(false); }
   }, []);
@@ -333,8 +418,7 @@ export function Insights({ state, refresh }: { state: AppState; refresh: () => P
   };
 
   // Today isn't over: charts show complete days; today has its own tile.
-  const full = useMemo(() => (data ? data.days.slice(0, -1) : []), [data]);
-  const spark = useMemo(() => full.slice(-14).map((d) => d.sales), [full]);
+  const full = useMemo(() => (data ? (data.to === istToday() ? data.days.slice(0, -1) : data.days) : []), [data]);
   if (!data) return (<><header className="topbar"><h1>Insights</h1><HeaderActions state={state} refresh={refresh} /></header><main className="content"><div className="empty">{err ? `Data nahi aaya: ${err}` : "Hisaab jod rahe hain…"}</div></main></>);
 
   const m = data.mtd;
@@ -342,9 +426,7 @@ export function Insights({ state, refresh }: { state: AppState; refresh: () => P
     <>
       <header className="topbar"><h1>Insights</h1><HeaderActions state={state} refresh={refresh} /></header>
       <main className={`content viz${loading ? " refetching" : ""}`}>
-        <div className="viz-filters" role="group" aria-label="Kitne din">
-          {([30, 90] as const).map((r) => <button key={r} aria-pressed={range === r} onClick={() => setRange(r)}>Pichhle {r} din</button>)}
-        </div>
+        <div className="viz-filters"><DateRange value={range} onChange={pick} /></div>
 
         {!state.sample_data && data.days.filter((d) => d.sales > 0).length < 14 && (
           <div className="notice viz-sample">
@@ -358,7 +440,8 @@ export function Insights({ state, refresh }: { state: AppState; refresh: () => P
             <div className="viz-tile-label">Is mahine ki bikri</div>
             <div className="viz-hero">{inr(m.sales)}</div>
             <Delta now={m.cmp_sales} prev={m.prev_sales} upIsGood days={m.compared_days} prevLabel={m.prev_label} />
-            <div className="viz-tile-foot"><Spark values={spark} /><span>pichhle 14 din</span></div>
+            <MonthColumns days={data.month_days} />
+            <div className="viz-tile-foot"><span>Pichhle 30 din, rozana bikri · aaj halke rang mein (din abhi baaki)</span></div>
           </div>
           <div className="viz-tile">
             <div className="viz-tile-label"><i className="viz-key udhaar" aria-hidden />Udhaar diya</div>
@@ -385,7 +468,7 @@ export function Insights({ state, refresh }: { state: AppState; refresh: () => P
         )}
 
         <div className="viz-grid-cards">
-          <Card wide title="Rozana bikri" sub={`Pichhle ${full.length} pure din (aaj alag) · patli line har din, moti line 7 din ka average`}
+          <Card wide title="Rozana bikri" sub={`${dayLabel(data.from)} – ${dayLabel(data.to)} · 7 din ka average (us din ki bikri hover par)`}
             table={{ head: ["Din", "Bikri", "UPI", "Cash", "Udhaar", "Wapas aaya"], rows: [...full].reverse().map((d) => [`${weekdayOf(d.date)} ${dayLabel(d.date)}`, inr(d.sales), inr(d.upi), inr(d.cash), inr(d.udhaar), inr(d.recovered)]) }}>
             {full.filter((d) => d.sales > 0).length >= 2 ? <DailySales days={full} /> : <p className="viz-empty">Do pure din ke baad yahan rozana bikri ka graph dikhega.</p>}
           </Card>
@@ -405,12 +488,12 @@ export function Insights({ state, refresh }: { state: AppState; refresh: () => P
             {data.weekdays.filter((w) => w.avg_sales > 0).length >= 5 ? <Weekdays data={data.weekdays} /> : <p className="viz-empty">Ek-do hafte ke data ke baad dikhega ki kaunsa din sabse achha hai.</p>}
           </Card>
 
-          <Card title="Paisa kaise aaya" sub={`Pichhle ${data.range_days} din · average bill ${inr(data.avg_bill)}`}
+          <Card title="Paisa kaise aaya" sub={`${dayLabel(data.from)} – ${dayLabel(data.to)} · average bill ${inr(data.avg_bill)}`}
             table={{ head: ["Tarika", "Rakam"], rows: [["Cash", inr(data.split.cash)], ["UPI", inr(data.split.upi)], ["Udhaar", inr(data.split.udhaar)]] }}>
             <Split split={data.split} />
           </Card>
 
-          <Card title="Sabse zyada bikne wala saaman" sub={`Kamai se, pichhle ${data.range_days} din`}
+          <Card title="Sabse zyada bikne wala saaman" sub={`Kamai se, ${dayLabel(data.from)} – ${dayLabel(data.to)}`}
             table={{ head: ["Saaman", "Kamai", "Kitni baar"], rows: data.top_items.map((i) => [i.name, inr(i.amount), i.count]) }}>
             <TopItems items={data.top_items} />
           </Card>

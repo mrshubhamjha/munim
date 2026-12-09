@@ -14,6 +14,10 @@ export interface DayPoint { date: string; sales: number; cash: number; upi: numb
 export interface MonthPoint { month: string; label: string; sales: number; udhaar: number; recovered: number; partial: boolean }
 export interface Insights {
   range_days: number;
+  /** The range shown (IST dates, inclusive). */
+  from: string; to: string;
+  /** The last 30 days up to today, day by day (for the top tile's chart). */
+  month_days: { date: string; sales: number }[];
   days: DayPoint[];
   months: MonthPoint[];
   weekdays: { day: string; avg_sales: number }[];
@@ -35,14 +39,30 @@ const WEEKDAYS = ["Ravi", "Som", "Mangal", "Budh", "Guru", "Shukra", "Shani"];
 /** IST calendar date "YYYY-MM-DD" of a SQLite UTC timestamp, done in SQL. */
 const IST_DATE = `date(created_at, '+${IST_MIN} minutes')`;
 
-export function computeInsights(db: DB, customers: Customer[], rangeDays = 90, now = Date.now()): Insights {
-  const range = Math.max(7, Math.min(365, Math.round(rangeDays)));
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+/** `range` is a number of days ending today, or { from, to } as IST dates (inclusive, at most a year). */
+export function computeInsights(db: DB, customers: Customer[], range: number | { from?: string | null; to?: string | null } = 90, now = Date.now()): Insights {
   const istToday = new Date(Math.floor((now + IST_MIN * 60_000) / DAY) * DAY);
   const dayStr = (d: Date) => d.toISOString().slice(0, 10);
-  const first = new Date(istToday.getTime() - (range - 1) * DAY);
+  let first: Date, lastDay: Date;
+  if (typeof range === "number") {
+    const n = Math.max(1, Math.min(366, Math.round(range)));
+    lastDay = istToday;
+    first = new Date(istToday.getTime() - (n - 1) * DAY);
+  } else {
+    lastDay = range.to && DATE_RE.test(range.to) ? new Date(range.to + "T00:00:00Z") : istToday;
+    if (isNaN(lastDay.getTime()) || lastDay > istToday) lastDay = istToday;
+    first = range.from && DATE_RE.test(range.from) ? new Date(range.from + "T00:00:00Z") : new Date(lastDay.getTime() - 89 * DAY);
+    if (isNaN(first.getTime()) || first > lastDay) first = lastDay;
+    if (lastDay.getTime() - first.getTime() > 365 * DAY) first = new Date(lastDay.getTime() - 365 * DAY);
+  }
+  const rangeLen = Math.round((lastDay.getTime() - first.getTime()) / DAY) + 1;
   // Months: this one and the three before, from the 1st.
   const monthStart = new Date(Date.UTC(istToday.getUTCFullYear(), istToday.getUTCMonth() - 3, 1));
-  const from = dayStr(first < monthStart ? first : monthStart);
+  const start30 = new Date(istToday.getTime() - 29 * DAY);
+  const earliest = [first, monthStart, start30].reduce((a, b) => (a < b ? a : b));
+  const from = dayStr(earliest); // also covers the months, this-month tiles and the last-30-days chart
 
   const sales = db.prepare(`SELECT ${IST_DATE} d, method, SUM(amount_paise) p, COUNT(*) n FROM sales WHERE deleted_at IS NULL AND ${IST_DATE} >= ? GROUP BY d, method`).all(from) as { d: string; method: string; p: number; n: number }[];
   const ent = db.prepare(`SELECT ${IST_DATE} d, type, SUM(amount_paise) p, COUNT(*) n FROM entries WHERE deleted_at IS NULL AND import_id IS NULL AND ${IST_DATE} >= ? GROUP BY d, type`).all(from) as { d: string; type: string; p: number; n: number }[];
@@ -66,7 +86,7 @@ export function computeInsights(db: DB, customers: Customer[], rangeDays = 90, n
     x.sales = x.cash + x.upi + x.udhaar;
     x.outstanding = running;
   }
-  const days = all.filter((x) => x.date >= dayStr(first)).map((x) => ({ ...x, sales: rs(x.sales), cash: rs(x.cash), upi: rs(x.upi), udhaar: rs(x.udhaar), recovered: rs(x.recovered), outstanding: rs(x.outstanding) }));
+  const days = all.filter((x) => x.date >= dayStr(first) && x.date <= dayStr(lastDay)).map((x) => ({ ...x, sales: rs(x.sales), cash: rs(x.cash), upi: rs(x.upi), udhaar: rs(x.udhaar), recovered: rs(x.recovered), outstanding: rs(x.outstanding) }));
 
   // First day with any activity (a shop that started mid-month gets "(9 se)" on that month).
   const firstActive = all.find((x) => x.sales > 0 || x.recovered > 0)?.date ?? null;
@@ -113,7 +133,7 @@ export function computeInsights(db: DB, customers: Customer[], rangeDays = 90, n
   const split = { cash: Math.round(rangeDaysRows.reduce((s, x) => s + x.cash, 0)), upi: Math.round(rangeDaysRows.reduce((s, x) => s + x.upi, 0)), udhaar: Math.round(rangeDaysRows.reduce((s, x) => s + x.udhaar, 0)) };
 
   // Top items (from bills that list items) in the range.
-  const itemRows = db.prepare(`SELECT items FROM sales WHERE deleted_at IS NULL AND items IS NOT NULL AND ${IST_DATE} >= ?`).all(dayStr(first)) as { items: string }[];
+  const itemRows = db.prepare(`SELECT items FROM sales WHERE deleted_at IS NULL AND items IS NOT NULL AND ${IST_DATE} >= ? AND ${IST_DATE} <= ?`).all(dayStr(first), dayStr(lastDay)) as { items: string }[];
   const items = new Map<string, { count: number; amount: number }>();
   for (const r of itemRows) {
     let list: { name: string; amount: number }[] = [];
@@ -122,7 +142,7 @@ export function computeInsights(db: DB, customers: Customer[], rangeDays = 90, n
   }
   const top_items = [...items.entries()].map(([name, v]) => ({ name, count: v.count, amount: Math.round(v.amount) })).sort((a, b) => b.amount - a.amount).slice(0, 8);
 
-  const todayRow = days[days.length - 1];
+  const todayRow = all.find((x) => x.date === dayStr(istToday));
   const avg_day = full.length ? Math.round(full.reduce((s, x) => s + x.sales, 0) / full.length) : 0;
   const given30 = days.slice(-30).reduce((s, x) => s + x.udhaar, 0), back30 = days.slice(-30).reduce((s, x) => s + x.recovered, 0);
   const billsN = days.reduce((s, x) => s + x.bills, 0);
@@ -134,8 +154,10 @@ export function computeInsights(db: DB, customers: Customer[], rangeDays = 90, n
   }));
 
   const ins: Insights = {
-    range_days: range, days, months, weekdays, split, top_items, mtd,
-    today: { sales: todayRow?.sales ?? 0, avg_day, bills: todayRow?.bills ?? 0 },
+    range_days: rangeLen, from: dayStr(first), to: dayStr(lastDay),
+    month_days: lastN(all, dayStr(istToday), 30).map((x) => ({ date: x.date, sales: rs(x.sales) })),
+    days, months, weekdays, split, top_items, mtd,
+    today: { sales: todayRow ? rs(todayRow.sales) : 0, avg_day, bills: todayRow?.bills ?? 0 },
     recovery_rate: given30 > 0 ? Math.round((back30 / given30) * 100) : null,
     avg_bill: billsN ? Math.round(totalSales / billsN) : 0,
     outstanding_now: rs(customers.reduce((s, c) => s + Math.max(0, c.balance_paise), 0)),
@@ -143,6 +165,12 @@ export function computeInsights(db: DB, customers: Customer[], rangeDays = 90, n
   };
   ins.notes = notesFor(ins, full.length);
   return ins;
+}
+
+/** The last `n` days up to `today` (fewer if the data starts later). */
+function lastN(all: DayPoint[], today: string, n: number): DayPoint[] {
+  const i = all.findIndex((x) => x.date === today);
+  return i < 0 ? [] : all.slice(Math.max(0, i - n + 1), i + 1);
 }
 
 const fmt = (n: number) => Math.round(n).toLocaleString("en-IN");

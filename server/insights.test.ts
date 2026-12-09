@@ -113,3 +113,22 @@ describe("demo data button (sample history for any shop)", () => {
     expect(db.prepare("SELECT COUNT(*) n FROM entries WHERE source!='seed'").get()).toEqual({ n: 1 });
   });
 });
+
+describe("insights date range", () => {
+  it("takes a from–to range (inclusive), clamps the future and a reversed range, and the top tile always shows the last 30 days", () => {
+    const db = openDb(":memory:");
+    const store = new Store(db);
+    const now = Date.now();
+    const d = (n: number) => new Date(now + 330 * 60_000 - n * 86_400_000).toISOString().slice(0, 10);
+    const a = computeInsights(db, store.customers(), { from: d(20), to: d(10) }, now);
+    expect(a.days).toHaveLength(11);
+    expect([a.from, a.to]).toEqual([d(20), d(10)]);
+    expect(a.days[0].date).toBe(d(20));
+    const future = computeInsights(db, store.customers(), { from: d(5), to: "2099-01-01" }, now);
+    expect(future.to).toBe(d(0));
+    const reversed = computeInsights(db, store.customers(), { from: d(1), to: d(9) }, now);
+    expect(reversed.days).toHaveLength(1);
+    expect(a.month_days).toHaveLength(30); // the top tile: last 30 days up to today, whatever the range
+    expect(a.month_days.at(-1)!.date).toBe(d(0));
+  });
+});
