@@ -86,3 +86,30 @@ describe("sales from bills", () => {
     expect(ins.top_items.map((i) => i.name)).toEqual(["Tamatar", "Kanda"]);
   });
 });
+
+describe("demo data button (sample history for any shop)", () => {
+  it("adds once to a real shop without touching its real entries or balances, and removes cleanly", async () => {
+    const { addSampleHistory, removeSampleHistory, hasSampleHistory } = await import("./demoHistory");
+    const db = openDb(":memory:", { seed: false });
+    const store = new Store(db);
+    const flow = new Flow(store, null);
+    const q = await flow.handle({ text: "Ramesh ne 120 ka saaman liya udhaar" } as never);
+    await flow.handle({ text: "", draft: (q as { draft: unknown }).draft, choice: "skip" } as never);
+    const before = store.totals();
+    expect(before).toMatchObject({ total_paise: 12000, customer_count: 1 });
+
+    expect(hasSampleHistory(db)).toBe(false);
+    expect(addSampleHistory(db)).toBe(true);
+    expect(addSampleHistory(db)).toBe(false); // only once
+    expect(store.totals().total_paise).toBe(12000);
+    expect(store.customers().length).toBe(13);
+    const ins = computeInsights(db, store.customers(), 90);
+    expect(ins.months.slice(0, 3).every((m) => m.sales > 50_000)).toBe(true);
+
+    removeSampleHistory(db);
+    expect(hasSampleHistory(db)).toBe(false);
+    expect(store.totals()).toEqual(before);
+    expect(store.customers().map((c) => c.name)).toEqual(["Ramesh"]);
+    expect(db.prepare("SELECT COUNT(*) n FROM entries WHERE source!='seed'").get()).toEqual({ n: 1 });
+  });
+});

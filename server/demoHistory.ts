@@ -58,6 +58,42 @@ function festivalBoost(now: number, daysAgo: number): number {
 
 const WEEKDAY = [1.2, 0.9, 0.88, 0.92, 0.96, 1.05, 1.27]; // Sun..Sat
 
+/** Names of the sample regulars (so "remove demo data" can find them). */
+export const SAMPLE_REGULARS = ["Mishra aunty", "Chintu", "Gudiya", "Tiwari ji", "Golu", "Dolly", "Tinku", "Jaggu", "Chaurasia ji", "Munna", "Kallu", "Chotu"];
+
+export function hasSampleHistory(db: Database.Database): boolean {
+  return !!db.prepare("SELECT 1 FROM sales WHERE source='seed' LIMIT 1").get();
+}
+
+/** "Demo data daalein": add the sample history to any shop (once). Real entries and balances don't change. */
+export function addSampleHistory(db: Database.Database): boolean {
+  if (hasSampleHistory(db)) return false;
+  const shop = db.prepare("SELECT id FROM shops ORDER BY id LIMIT 1").get() as { id: number } | undefined;
+  if (!shop) return false;
+  db.transaction(() => seedHistory(db, shop.id))();
+  return true;
+}
+
+/** "Demo data hatayein": remove only the sample history (sales, sample entries, sample regulars with nothing else). */
+export function removeSampleHistory(db: Database.Database): number {
+  return db.transaction(() => {
+    const sales = db.prepare("DELETE FROM sales WHERE source='seed'").run().changes;
+    const marks = SAMPLE_REGULARS.map(() => "?").join(",");
+    const regs = db.prepare(`SELECT id FROM customers WHERE name IN (${marks})`).all(...SAMPLE_REGULARS) as { id: number }[];
+    for (const { id } of regs) {
+      const real = db.prepare("SELECT COUNT(*) n FROM entries WHERE customer_id=? AND source!='seed'").get(id) as { n: number };
+      db.prepare("DELETE FROM entries WHERE customer_id=? AND source='seed'").run(id);
+      if (real.n === 0) {
+        db.prepare("DELETE FROM reminders WHERE customer_id=?").run(id);
+        db.prepare("DELETE FROM customer_aliases WHERE customer_id=?").run(id);
+        db.prepare("UPDATE sales SET customer_id=NULL WHERE customer_id=?").run(id);
+        db.prepare("DELETE FROM customers WHERE id=?").run(id);
+      }
+    }
+    return sales;
+  })();
+}
+
 export function seedHistory(db: Database.Database, shopId: number, now = Date.now(), days = 92): void {
   const r = rng(20261209);
   const addSale = db.prepare("INSERT INTO sales (customer_id, amount_paise, method, items, source, created_at) VALUES (NULL, ?, ?, ?, 'seed', ?)");
@@ -111,6 +147,7 @@ export function seedHistory(db: Database.Database, shopId: number, now = Date.no
     addEntry.run(cid, "payment", rs * 100, upi ? "UPI" : "cash", upi ? utr() : null, istStamp(now, d, r.int(9, 21), r.int(0, 59)));
   };
   for (const [name, tag, phone, lang, p] of regulars) {
+    if (db.prepare("SELECT 1 FROM customers WHERE name=?").get(name)) continue;
     const cid = Number(addCustomer.run(shopId, name, tag, phone, lang, istStamp(now, days + 2, 11)).lastInsertRowid);
     // Old udhaar carried in from before the history starts, so the curve doesn't begin at zero.
     let bal = r.int(3, 16) * 100, lastPay = days;

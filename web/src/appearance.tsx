@@ -59,6 +59,7 @@ export const ICONS = {
   users: "M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Zm-6 9a6 6 0 0 1 12 0m1.5-9a3 3 0 1 0-1-5.8M17.5 14.5A5.5 5.5 0 0 1 21 20",
   rupee: "M6 4h12M6 8.5h12M9 4c6 0 6 9 0 9H6.5L15 21",
   chart: "M4 20h16M7 16v-5m5 5V7m5 9v-8",
+  data: "M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3Zm0 0v6c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6",
 } as const;
 
 export function Icon({ d, size = 20 }: { d: string; size?: number }) {

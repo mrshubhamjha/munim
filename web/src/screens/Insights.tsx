@@ -325,7 +325,7 @@ export function Insights({ state, refresh }: { state: AppState; refresh: () => P
     catch (e) { setErr((e as Error).message); }
     finally { setLoading(false); }
   }, []);
-  useEffect(() => { void load(range); }, [load, range]);
+  useEffect(() => { void load(range); }, [load, range, state.sample_data]);
 
   const remind = async (id: number) => {
     const s = await api.post<{ type: string; wa_link?: string }>("/api/reminders", { customer_id: id });
@@ -338,7 +338,6 @@ export function Insights({ state, refresh }: { state: AppState; refresh: () => P
   if (!data) return (<><header className="topbar"><h1>Insights</h1><HeaderActions state={state} refresh={refresh} /></header><main className="content"><div className="empty">{err ? `Data nahi aaya: ${err}` : "Hisaab jod rahe hain…"}</div></main></>);
 
   const m = data.mtd;
-  const hasData = data.days.some((d) => d.sales > 0 || d.recovered > 0);
   return (
     <>
       <header className="topbar"><h1>Insights</h1><HeaderActions state={state} refresh={refresh} /></header>
@@ -347,7 +346,12 @@ export function Insights({ state, refresh }: { state: AppState; refresh: () => P
           {([30, 90] as const).map((r) => <button key={r} aria-pressed={range === r} onClick={() => setRange(r)}>Pichhle {r} din</button>)}
         </div>
 
-        {!hasData && <div className="notice">Abhi data kam hai. Bolkar entries aur bill banaiye; yahan graphs apne aap bharte jayenge.</div>}
+        {!state.sample_data && data.days.filter((d) => d.sales > 0).length < 14 && (
+          <div className="notice viz-sample">
+            <span>Abhi data kam hai. Bolkar entries aur bill banaiye, graphs apne aap bharenge. Dikhane ke liye 3 mahine ka demo data bhi daal sakte hain.</span>
+            <button className="btn primary" onClick={async () => { await api.post("/api/sample-data", { action: "add" }); await refresh(); }}>Demo data daalein</button>
+          </div>
+        )}
 
         <div className="viz-tiles">
           <div className="viz-tile hero">

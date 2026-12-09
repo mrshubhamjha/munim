@@ -10,6 +10,7 @@ import { z } from "zod";
 import { parseImportFile, fileHash, ImportError, round2, IMPORT_FORMATS, type PhotoReader } from "./importer";
 import type { PayLinks } from "./paylinks";
 import { computeInsights } from "./insights";
+import { addSampleHistory, removeSampleHistory, hasSampleHistory } from "./demoHistory";
 import { Razorpay, RazorpayError, verifyWebhook, type BillPayRow } from "./razorpay";
 import { payPagePath } from "./replies";
 import { RateLimiter } from "./ratelimit";
@@ -278,6 +279,13 @@ export function createApp(ledger: DB | CtxProvider, config: AppConfig = readConf
     res.json({ ok: true });
   });
 
+  // "Demo data daalein / hatayein": three months of sample history for this shop (for showing Insights).
+  app.post("/api/sample-data", (req, res) => {
+    const { db } = provider.get(req);
+    if (req.body?.action === "remove") return res.json({ ok: true, removed: removeSampleHistory(db) > 0 });
+    res.json({ ok: true, added: addSampleHistory(db) });
+  });
+
   // Insights tab: sales, udhaar and recovery over time (range = 30 or 90 days).
   app.get("/api/insights", (req, res) => {
     const { db, store } = provider.get(req);
@@ -297,6 +305,7 @@ export function createApp(ledger: DB | CtxProvider, config: AppConfig = readConf
       keys: { wispr: !!config.wisprKey, llm: !!config.llmKey, tts: !!config.sarvamKey, photo: !!opts.photo },
       photo_engine: opts.photo ? opts.photoEngine ?? null : null,
       razorpay: rzp ? { test_mode: rzp.testMode } : null,
+      sample_data: hasSampleHistory(provider.get(req).db),
       private_demo: provider.mode === "per_visitor" && !accountOf(req),
       account: accountOf(req) ? { phone: accountOf(req)!.phone } : null,
       login: accounts ? { otp_mode: accounts.otpMode } : null,

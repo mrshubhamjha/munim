@@ -327,6 +327,8 @@ body { transition: background 0.25s, color 0.25s; }
   display: inline-grid; place-items: center; transition: border-color 0.15s, transform 0.2s;
 }
 .hdr-btn:hover { border-color: var(--text); }
+.hdr-btn.on { color: var(--brand); border-color: color-mix(in srgb, var(--brand) 50%, var(--border)); }
+.viz-sample { display: flex; flex-direction: column; gap: 10px; align-items: flex-start; }
 .only-wide { display: none; }
 @media (min-width: 900px) { .hdr-btn.only-wide { display: inline-grid; } }
 .icon-btn { border-radius: 50%; background: transparent; }
@@ -687,4 +689,5 @@ form.field { display: flex; flex-direction: column; gap: 10px; }
 .lx-short { display: none; }
 @container (max-width: 480px) { .lx-via { display: none; } }
 @container (max-width: 400px) { .lx-long { display: none; } .lx-short { display: inline; } }
+@media (max-width: 380px) { .hdr-actions { gap: 4px; } .hdr-btn { width: 32px; height: 32px; } .hdr-btn svg { width: 16px; height: 16px; } .brand .lockup { font-size: 12px; } .brand .partner { font-size: 13px; } }
 @container (max-width: 360px) { .lx-logo { font-size: 19px; } .lx-actions { gap: 10px; } .lx-theme { width: 32px; height: 32px; } .lx-partner { font-size: 18px; } .lx-x { margin: 0 5px; } .lx-textbtn { font-size: 15px; } .lx-phone input { font-size: 30px; } .lx-cc { font-size: 24px; } .lx-digit { font-size: 36px; } }
