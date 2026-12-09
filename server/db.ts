@@ -72,6 +72,8 @@ function migrate(db: DB): void {
   for (const table of ["entries", "customers"]) {
     const cols = db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
     if (!cols.some((c) => c.name === "import_id")) db.exec(`ALTER TABLE ${table} ADD COLUMN import_id INTEGER REFERENCES imports(id)`);
+    // Sample history ("Demo data daalein") is marked, so removing it never touches real entries.
+    if (!cols.some((c) => c.name === "sample")) db.exec(`ALTER TABLE ${table} ADD COLUMN sample INTEGER NOT NULL DEFAULT 0`);
   }
 }
 

@@ -70,20 +70,25 @@ export function addSampleHistory(db: Database.Database): boolean {
   if (hasSampleHistory(db)) return false;
   const shop = db.prepare("SELECT id FROM shops ORDER BY id LIMIT 1").get() as { id: number } | undefined;
   if (!shop) return false;
-  db.transaction(() => seedHistory(db, shop.id))();
+  // In a real shop, only sample customers and sample sales are added: real customers get no made-up history.
+  db.transaction(() => seedHistory(db, shop.id, Date.now(), 92, false))();
   return true;
 }
 
-/** "Demo data hatayein": remove only the sample history (sales, sample entries, sample regulars with nothing else). */
+/** "Demo data hatayein": remove only the sample history (sales, sample entries, sample customers with nothing real). */
 export function removeSampleHistory(db: Database.Database): number {
   return db.transaction(() => {
     const sales = db.prepare("DELETE FROM sales WHERE source='seed'").run().changes;
+    db.prepare("DELETE FROM entries WHERE sample=1").run();
+    // A real (logged-in) shop never has demo-seed entries: clear any left by an older version of this button.
+    const shop = db.prepare("SELECT owner_phone FROM shops ORDER BY id LIMIT 1").get() as { owner_phone: string | null } | undefined;
+    if (shop?.owner_phone) db.prepare("DELETE FROM entries WHERE source='seed'").run();
     const marks = SAMPLE_REGULARS.map(() => "?").join(",");
-    const regs = db.prepare(`SELECT id FROM customers WHERE name IN (${marks})`).all(...SAMPLE_REGULARS) as { id: number }[];
+    const regs = db.prepare(`SELECT id FROM customers WHERE sample=1 OR name IN (${marks})`).all(...SAMPLE_REGULARS) as { id: number }[];
     for (const { id } of regs) {
-      const real = db.prepare("SELECT COUNT(*) n FROM entries WHERE customer_id=? AND source!='seed'").get(id) as { n: number };
-      db.prepare("DELETE FROM entries WHERE customer_id=? AND source='seed'").run(id);
-      if (real.n === 0) {
+      db.prepare("DELETE FROM entries WHERE customer_id=? AND (source='seed' OR sample=1)").run(id);
+      const left = db.prepare("SELECT COUNT(*) n FROM entries WHERE customer_id=?").get(id) as { n: number };
+      if (left.n === 0) {
         db.prepare("DELETE FROM reminders WHERE customer_id=?").run(id);
         db.prepare("DELETE FROM customer_aliases WHERE customer_id=?").run(id);
         db.prepare("UPDATE sales SET customer_id=NULL WHERE customer_id=?").run(id);
@@ -94,15 +99,18 @@ export function removeSampleHistory(db: Database.Database): number {
   })();
 }
 
-export function seedHistory(db: Database.Database, shopId: number, now = Date.now(), days = 92): void {
+/** `withCore`: also give the five demo customers older settled udhaar (only in the demo shop). */
+export function seedHistory(db: Database.Database, shopId: number, now = Date.now(), days = 92, withCore = true): void {
   const r = rng(20261209);
   const addSale = db.prepare("INSERT INTO sales (customer_id, amount_paise, method, items, source, created_at) VALUES (NULL, ?, ?, ?, 'seed', ?)");
-  const addEntry = db.prepare("INSERT INTO entries (customer_id, type, amount_paise, note, source, utr, created_at) VALUES (?,?,?,?, 'seed', ?, ?)");
-  const addCustomer = db.prepare("INSERT INTO customers (shop_id, name, tag, phone, language, created_at) VALUES (?,?,?,?,?,?)");
+  const addEntry = db.prepare("INSERT INTO entries (customer_id, type, amount_paise, note, source, utr, created_at, sample) VALUES (?,?,?,?, 'seed', ?, ?, 1)");
+  const addCustomer = db.prepare("INSERT INTO customers (shop_id, name, tag, phone, language, created_at, sample) VALUES (?,?,?,?,?,?, 1)");
   const weights = CATALOG.reduce((s, c) => s + c.w, 0);
   const pickItem = () => { let x = r.next() * weights; for (const c of CATALOG) { x -= c.w; if (x <= 0) return c; } return CATALOG[0]; };
-  let utrN = 0;
-  const utr = () => `71${String(20261209 + ++utrN).padStart(10, "0")}`;
+  // UPI reference numbers must be unique in the shop (also when sample data is added again).
+  const utrTaken = db.prepare("SELECT 1 FROM entries WHERE utr=?");
+  let utrN = Math.floor(Date.now() / 1000) % 1_000_000_000;
+  const utr = () => { let u: string; do { u = `71${String(++utrN).padStart(10, "0")}`; } while (utrTaken.get(u)); return u; };
 
   // --- cash / UPI sales, every day up to now
   const nowIstHour = new Date(now + IST).getUTCHours();
@@ -179,6 +187,7 @@ export function seedHistory(db: Database.Database, shopId: number, now = Date.no
   }
 
   // --- the five seed customers also have older, settled udhaar (their balances today don't change)
+  if (!withCore) return;
   const core = db.prepare("SELECT id, name FROM customers WHERE shop_id=? AND name IN ('Ramesh','Rakesh','Sunita didi','Pinky','Imran bhai')").all(shopId) as { id: number; name: string }[];
   for (const c of core) {
     db.prepare("UPDATE customers SET created_at=? WHERE id=?").run(istStamp(now, days + 2, 10), c.id);

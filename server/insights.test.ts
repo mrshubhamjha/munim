@@ -106,6 +106,9 @@ describe("demo data button (sample history for any shop)", () => {
     const ins = computeInsights(db, store.customers(), 90);
     expect(ins.months.slice(0, 3).every((m) => m.sales > 50_000)).toBe(true);
 
+    expect(db.prepare("SELECT COUNT(*) n FROM entries e JOIN customers c ON c.id=e.customer_id WHERE c.name='Ramesh'").get()).toEqual({ n: 1 }); // real customer untouched
+    removeSampleHistory(db);
+    expect(addSampleHistory(db)).toBe(true); // add again after removing: no clashes
     removeSampleHistory(db);
     expect(hasSampleHistory(db)).toBe(false);
     expect(store.totals()).toEqual(before);

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { api } from "../api";
 import { go } from "../App";
 import { rupees, dateOf } from "../format";
+import { ask } from "../dialog";
 
 interface Row { name: string; phone: string | null; type: "credit" | "payment" | null; amount: number; date: string | null; note: string | null }
 interface Preview {
@@ -93,7 +94,7 @@ export function ImportExport({ refresh, photo }: { refresh: () => Promise<void>;
   };
 
   const undo = async (id: number) => {
-    if (!confirm("Is import ki saari entries aur naye customers hata dein?")) return;
+    if (!(await ask({ title: "Yeh import hata dein?", body: "Is import ki saari entries aur naye customers hat jayenge.", ok: "Hata dein", tone: "danger" }))) return;
     await api.post(`/api/imports/${id}/undo`);
     setDone(null);
     await refresh(); loadHistory();

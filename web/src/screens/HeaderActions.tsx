@@ -1,24 +1,31 @@
 import { api, type AppState } from "../api";
 import { go } from "../App";
 import { ICONS, Icon, useAppearance } from "../appearance";
+import { ask } from "../dialog";
 
 /** Top-right of Home: phone/wide view (computers only), light/dark, logout (or leave demo), settings. */
 export function HeaderActions({ state, refresh }: { state: AppState; refresh: () => Promise<void> }) {
   const { theme, view, toggleTheme, toggleView } = useAppearance();
   const leave = async () => {
-    const msg = state.account ? "Logout karein? Aapka khata safe rahega, dobara login karke wapas milega." : "Demo band karke login page par jaayein?";
-    if (!confirm(msg)) return;
+    const ok = await ask(state.account
+      ? { title: "Logout karein?", body: "Aapka khata safe rahega. Dobara login karke sab wapas milega.", ok: "Logout" }
+      : { title: "Demo band karein?", body: "Login page par wapas chale jayenge.", ok: "Demo band karein" });
+    if (!ok) return;
     await api.post("/api/auth/logout");
     await refresh();
   };
   const sampleData = async () => {
     const has = !!state.sample_data;
-    const msg = has
-      ? "Demo data hatayein? Sirf sample bikri aur sample customers hatenge; aapki asli entries waise hi rahengi."
-      : "3 mahine ka demo data daalein? Sample bikri, 12 sample customers aur unka chuka hua udhaar judega, taaki Insights mein graphs dikhein. Aapki asli entries aur baaki udhaar nahi badlega. Baad mein isi button se hata sakte hain.";
-    if (!confirm(msg)) return;
-    await api.post("/api/sample-data", { action: has ? "remove" : "add" });
-    await refresh();
+    const ok = await ask(has
+      ? { title: "Demo data hatayein?", body: "Sirf sample bikri aur sample customers hatenge.", points: ["Aapki asli entries waise hi rahengi", "Baaki udhaar nahi badlega"], ok: "Hatayein", tone: "danger" }
+      : { title: "3 mahine ka demo data daalein?", body: "Insights mein graphs dikhane ke liye.", points: ["Sample bikri: cash, UPI aur udhaar", "12 sample customers, unka udhaar chuka hua", "Aapki asli entries aur baaki udhaar nahi badlega", "Isi button se baad mein hata sakte hain"], ok: "Demo data daalein" });
+    if (!ok) return;
+    try {
+      await api.post("/api/sample-data", { action: has ? "remove" : "add" });
+      await refresh();
+    } catch {
+      await ask({ title: "Abhi nahi ho paya", body: "Demo data mein dikkat aayi. Thodi der baad dobara koshish karein.", ok: "Theek hai", cancel: "Band karein" });
+    }
   };
   return (
     <div className="hdr-actions">

@@ -252,8 +252,11 @@ const phone = { viewport: { width: 412, height: 915 }, deviceScaleFactor: 2, isM
   const totalAfter = (await (await page.request.get(`${base}/api/state`)).json()).totals.total_paise;
   check("import adds the balances", totalAfter - totalBefore === 11740950, `+${(totalAfter - totalBefore) / 100}`);
   await shot(page, "22-import-done");
-  page.once("dialog", (d) => d.accept());
   await page.getByRole("button", { name: /Undo import/ }).click();
+  await page.locator(".dlg").waitFor();
+  check("undo import asks in an in-app dialog (not a browser popup)", (await page.locator(".dlg h2").innerText()).includes("import hata"));
+  await shot(page, "22b-confirm-dialog");
+  await page.locator(".dlg").getByRole("button", { name: "Hata dein" }).click();
   await page.getByText("hataya gaya").waitFor({ timeout: 5000 });
   const totalUndone = (await (await page.request.get(`${base}/api/state`)).json()).totals.total_paise;
   check("undo import restores the ledger", totalUndone === totalBefore);

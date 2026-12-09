@@ -6,6 +6,7 @@ import { DEFAULT_CLOSING, getClosingTime, setClosingTime } from "../closing";
 import { flowSeen, getFlowAutoSend, getFlowMode, setFlowAutoSend, setFlowMode } from "../flowapp";
 import { localMidnightIso } from "../format";
 import { getRate, getVoicePref, onVoicesChanged, pickVoice, rankVoices, serverSpeechText, serverTtsAvailable, setRate, setVoiceEngine, setVoicePref, speak, speechTextFor, usingServerVoice, type Lang } from "../voice";
+import { ask } from "../dialog";
 
 const SAMPLE: Record<Lang, string> = {
   hi: "Ramesh ke 120 rupaye udhaar likh diye. Ab kul 460 baaki.",
@@ -130,14 +131,14 @@ export function Settings({ state, refresh }: { state: AppState; refresh: () => P
   };
 
   const reset = async () => {
-    if (!confirm(state.private_demo ? "Aapki demo copy ki saari entries hata kar shuru se laayein? (Doosron ka data nahi badlega.)" : "Saari entries hata kar demo data wapas laayein?")) return;
+    if (!(await ask({ title: "Demo data reset karein?", body: state.private_demo ? "Aapki demo copy ki saari entries hata kar shuru se laayenge. Doosron ka data nahi badlega." : "Saari entries hata kar demo data wapas laayenge.", ok: "Reset karein", tone: "danger" }))) return;
     await api.post("/api/reset");
     await refresh();
     setMsg("Demo data reset ho gaya");
   };
 
   const logout = async () => {
-    if (!confirm("Logout karein? Aapka khata safe rahega, dobara login karke wapas milega.")) return;
+    if (!(await ask({ title: "Logout karein?", body: "Aapka khata safe rahega. Dobara login karke sab wapas milega.", ok: "Logout" }))) return;
     await api.post("/api/auth/logout");
     await refresh(); // shows the login screen
     go({ name: "home" });

@@ -431,7 +431,7 @@ export function Insights({ state, refresh }: { state: AppState; refresh: () => P
         {!state.sample_data && data.days.filter((d) => d.sales > 0).length < 14 && (
           <div className="notice viz-sample">
             <span>Abhi data kam hai. Bolkar entries aur bill banaiye, graphs apne aap bharenge. Dikhane ke liye 3 mahine ka demo data bhi daal sakte hain.</span>
-            <button className="btn primary" onClick={async () => { await api.post("/api/sample-data", { action: "add" }); await refresh(); }}>Demo data daalein</button>
+            <button className="btn primary" onClick={async () => { try { await api.post("/api/sample-data", { action: "add" }); await refresh(); } catch { setErr("Demo data nahi jud paya. Dobara koshish karein."); } }}>Demo data daalein</button>
           </div>
         )}
 
