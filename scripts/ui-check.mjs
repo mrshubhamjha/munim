@@ -114,7 +114,7 @@ const phone = { viewport: { width: 412, height: 915 }, deviceScaleFactor: 2, isM
   await page.getByText("Kul udhaar baaki").waitFor();
   await shot(page, "01-home");
   check("home shows total ₹1,770", (await page.locator(".total-card .amount").innerText()).includes("1,770"));
-  check("badge says Browser (Wispr key not set)", (await page.locator(".badge").nth(0).innerText()).includes("Browser (Wispr key not set)"));
+  check("no speech badge without a Wispr key (the Wispr Flow app types instead)", !(await page.getByText("Wispr key not set").count()));
   check("voice badge says Browser (Sarvam key not set)", (await page.locator(".badge").nth(1).innerText()).includes("Awaaz: Browser (Sarvam key not set)"));
   check("example phrases shown on first use", await page.getByText("Sabko reminder bhejo").isVisible());
 
@@ -238,7 +238,7 @@ const phone = { viewport: { width: 412, height: 915 }, deviceScaleFactor: 2, isM
   await page.goto(`${base}/#/settings`);
   await page.getByText("Speech engine").waitFor();
   await shot(page, "13-settings");
-  check("settings shows key-not-set notice", await page.getByText("Wispr key not set").isVisible());
+  check("settings hides the speech engine without a Wispr key", !(await page.getByText("Speech engine").count()));
 
   // Import from Khatabook: upload the (fake) Customer List Report PDF, preview, import, undo.
   const totalBefore = (await (await page.request.get(`${base}/api/state`)).json()).totals.total_paise;

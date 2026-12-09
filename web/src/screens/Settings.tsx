@@ -169,14 +169,13 @@ export function Settings({ state, refresh }: { state: AppState; refresh: () => P
         <VoiceSettings lang={lang} />
         <ClosingTime lang={lang} />
         {isNative() && <HandsFree />}
-        <div className="field">
+        {state.keys.wispr && <div className="field">
           <label>Speech engine</label>
           <div className="seg" role="group">
             <button aria-pressed={engine === "wispr"} onClick={() => save({ stt_engine: "wispr" })}>Wispr Flow</button>
             <button aria-pressed={engine === "browser"} onClick={() => save({ stt_engine: "browser" })}>Browser</button>
           </div>
-          {!state.keys.wispr && <div className="notice">Wispr key not set: browser speech chalega.</div>}
-        </div>
+        </div>}
         <FlowApp />
         <div className="field">
           <label>Smart parsing (LLM)</label>

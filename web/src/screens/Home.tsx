@@ -71,7 +71,7 @@ export function Home({ state, refresh }: { state: AppState; refresh: () => Promi
         </div>
         {state.private_demo && <div className="small muted demo-note">🔒 Yeh aapki apni demo copy hai. Jo bhi entry karein, sirf aapko dikhegi. (Your private demo copy.)</div>}
         <div className="badges">
-          <span className={`badge ${badge.on ? "on" : ""}`}><span className="dot" />{badge.text}</span>
+          {state.keys.wispr && <span className={`badge ${badge.on ? "on" : ""}`}><span className="dot" />{badge.text}</span>}
           <span className={`badge ${voice.on ? "on" : ""}`}><span className="dot" />{voice.text}</span>
         </div>
         <div className="section-title">Aaj ki entries</div>
