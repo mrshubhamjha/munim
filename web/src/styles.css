@@ -343,6 +343,7 @@ body { transition: background 0.25s, color 0.25s; }
 .total-card .sub b { color: var(--text); font-weight: 600; }
 .badge { background: transparent; border-color: var(--border); font-weight: 600; color: var(--muted); }
 .badge.on { color: var(--text); }
+.badge.test .dot { background: var(--warn); }
 .section-title { font-size: 12px; letter-spacing: 0.14em; margin: 18px 0 0; padding-bottom: 8px; border-bottom: 1.5px solid var(--text); color: var(--muted); }
 .empty { text-align: left; padding: 16px 0; color: var(--muted); font-size: 15px; line-height: 1.5; }
 .empty em { font-family: var(--serif); font-size: 24px; color: var(--text); }
