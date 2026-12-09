@@ -5,6 +5,7 @@ import { speak } from "../voice";
 import { EntryCard } from "./EntryCard";
 import { isNative, recentUpiSms, smsPermission, startUpiSmsWatcher, takePendingSms, UPI_SMS_EVENT, type Sms as PhoneSms } from "../native";
 import { go } from "../App";
+import { HeaderActions } from "./HeaderActions";
 
 interface Sms { amount: number | null; payer: string | null; vpa: string | null; utr: string | null }
 interface Match { customer: Customer; via: "alias" | "name" | "due"; score: number }
@@ -77,7 +78,7 @@ export function Payments({ state, refresh }: { state: AppState; refresh: () => P
 
   return (
     <>
-      <header className="topbar"><h1>Payments</h1></header>
+      <header className="topbar"><h1>Payments</h1><HeaderActions state={state} refresh={refresh} /></header>
       <main className="content">
         {native && (
           <div className="card auto-sms">

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { api } from "../api";
+import { api, type AppState } from "../api";
+import { HeaderActions } from "./HeaderActions";
 import { go } from "../App";
 
 /* ----------------------------------------------------------------------------
@@ -313,7 +314,7 @@ function TopItems({ items }: { items: { name: string; count: number; amount: num
 
 /* ---------------------------------- screen --------------------------------- */
 
-export function Insights() {
+export function Insights({ state, refresh }: { state: AppState; refresh: () => Promise<void> }) {
   const [range, setRange] = useState<30 | 90>(90);
   const [data, setData] = useState<InsightsData | null>(null);
   const [loading, setLoading] = useState(false);
@@ -334,13 +335,13 @@ export function Insights() {
   // Today isn't over: charts show complete days; today has its own tile.
   const full = useMemo(() => (data ? data.days.slice(0, -1) : []), [data]);
   const spark = useMemo(() => full.slice(-14).map((d) => d.sales), [full]);
-  if (!data) return (<><header className="topbar"><h1>Insights</h1></header><main className="content"><div className="empty">{err ? `Data nahi aaya: ${err}` : "Hisaab jod rahe hain…"}</div></main></>);
+  if (!data) return (<><header className="topbar"><h1>Insights</h1><HeaderActions state={state} refresh={refresh} /></header><main className="content"><div className="empty">{err ? `Data nahi aaya: ${err}` : "Hisaab jod rahe hain…"}</div></main></>);
 
   const m = data.mtd;
   const hasData = data.days.some((d) => d.sales > 0 || d.recovered > 0);
   return (
     <>
-      <header className="topbar"><h1>Insights</h1></header>
+      <header className="topbar"><h1>Insights</h1><HeaderActions state={state} refresh={refresh} /></header>
       <main className={`content viz${loading ? " refetching" : ""}`}>
         <div className="viz-filters" role="group" aria-label="Kitne din">
           {([30, 90] as const).map((r) => <button key={r} aria-pressed={range === r} onClick={() => setRange(r)}>Pichhle {r} din</button>)}
@@ -368,7 +369,7 @@ export function Insights() {
           <div className="viz-tile">
             <div className="viz-tile-label">Aaj ab tak</div>
             <div className="viz-value">{inr(data.today.sales)}</div>
-            <span className="viz-delta flat">average din {inr(data.today.avg_day)} · {data.today.bills} bill</span>
+            <span className="viz-delta flat">{full.some((d) => d.sales > 0) ? `average din ${inr(data.today.avg_day)}` : "pehla din"} · {data.today.bills} bill</span>
           </div>
         </div>
 
@@ -382,7 +383,7 @@ export function Insights() {
         <div className="viz-grid-cards">
           <Card wide title="Rozana bikri" sub={`Pichhle ${full.length} pure din (aaj alag) · patli line har din, moti line 7 din ka average`}
             table={{ head: ["Din", "Bikri", "UPI", "Cash", "Udhaar", "Wapas aaya"], rows: [...full].reverse().map((d) => [`${weekdayOf(d.date)} ${dayLabel(d.date)}`, inr(d.sales), inr(d.upi), inr(d.cash), inr(d.udhaar), inr(d.recovered)]) }}>
-            <DailySales days={full} />
+            {full.filter((d) => d.sales > 0).length >= 2 ? <DailySales days={full} /> : <p className="viz-empty">Do pure din ke baad yahan rozana bikri ka graph dikhega.</p>}
           </Card>
 
           <Card title="Mahine ka hisaab" sub="Bikri, udhaar diya, wapas aaya"
@@ -392,12 +393,12 @@ export function Insights() {
 
           <Card title="Kul udhaar baaki" sub={`Aaj ${inr(data.outstanding_now)}${data.recovery_rate != null ? ` · 30 din mein ${data.recovery_rate}% wapas aaya` : ""}`}
             table={{ head: ["Din", "Baaki"], rows: [...data.days].reverse().map((d) => [dayLabel(d.date), inr(d.outstanding)]) }}>
-            <Outstanding days={data.days} />
+            {data.days.some((d) => d.outstanding > 0) ? <Outstanding days={data.days} /> : <p className="viz-empty">Abhi kisi ka udhaar nahi.</p>}
           </Card>
 
           <Card title="Hafte ke din" sub="Average bikri (sabse achha din rang mein)"
             table={{ head: ["Din", "Average bikri"], rows: data.weekdays.map((x) => [x.day, inr(x.avg_sales)]) }}>
-            <Weekdays data={data.weekdays} />
+            {data.weekdays.filter((w) => w.avg_sales > 0).length >= 5 ? <Weekdays data={data.weekdays} /> : <p className="viz-empty">Ek-do hafte ke data ke baad dikhega ki kaunsa din sabse achha hai.</p>}
           </Card>
 
           <Card title="Paisa kaise aaya" sub={`Pichhle ${data.range_days} din · average bill ${inr(data.avg_bill)}`}

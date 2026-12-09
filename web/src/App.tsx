@@ -100,11 +100,11 @@ export function App() {
   return (
     <div className={`app ${route.name === "home" ? "home" : "page"}`}>
       {route.name === "home" && <Home state={state} refresh={refresh} />}
-      {route.name === "customers" && <Customers />}
+      {route.name === "customers" && <Customers state={state} refresh={refresh} />}
       {route.name === "customer" && <CustomerDetail id={route.id} state={state} refresh={refresh} />}
       {route.name === "payments" && <Payments refresh={refresh} state={state} />}
       {route.name === "settings" && <Settings state={state} refresh={refresh} />}
-      {route.name === "insights" && <Insights />}
+      {route.name === "insights" && <Insights state={state} refresh={refresh} />}
       {route.name === "import" && <ImportExport refresh={refresh} photo={!!state.keys.photo} />}
       <Nav route={route} />
     </div>

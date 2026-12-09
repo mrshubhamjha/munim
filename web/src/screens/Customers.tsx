@@ -2,8 +2,10 @@ import { useEffect, useMemo, useState } from "react";
 import { api, type Customer } from "../api";
 import { rupees, ageLabel } from "../format";
 import { go } from "../App";
+import type { AppState } from "../api";
+import { HeaderActions } from "./HeaderActions";
 
-export function Customers() {
+export function Customers({ state, refresh }: { state: AppState; refresh: () => Promise<void> }) {
   const [list, setList] = useState<Customer[]>([]);
   const [q, setQ] = useState("");
   useEffect(() => { api.get<Customer[]>("/api/customers").then(setList); }, []);
@@ -14,7 +16,7 @@ export function Customers() {
 
   return (
     <>
-      <header className="topbar"><h1>Customers</h1></header>
+      <header className="topbar"><h1>Customers</h1><HeaderActions state={state} refresh={refresh} /></header>
       <main className="content">
         <input className="input" type="search" placeholder="Naam ya tag se dhoondhein" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search customers" />
         {shown.map((c) => (

@@ -102,8 +102,9 @@ export function computeInsights(db: DB, customers: Customer[], rangeDays = 90, n
     day_of_month: dom, compared_days: dom - 1, prev_label: MONTHS[prevMonth.getUTCMonth()],
   };
 
-  // Weekdays: average sales on each weekday over the range (today left out: it isn't over).
-  const full = days.filter((x) => x.date !== dayStr(istToday));
+  // Weekdays and averages: complete days since the shop's first entry (today isn't over;
+  // days before the shop used Munim would drag averages down).
+  const full = days.filter((x) => x.date !== dayStr(istToday) && (!firstActive || x.date >= firstActive));
   const weekdays = WEEKDAYS.map((name, i) => {
     const xs = full.filter((x) => new Date(x.date + "T00:00:00Z").getUTCDay() === i);
     return { day: name, avg_sales: xs.length ? Math.round(xs.reduce((s, x) => s + x.sales, 0) / xs.length) : 0 };
@@ -140,27 +141,29 @@ export function computeInsights(db: DB, customers: Customer[], rangeDays = 90, n
     outstanding_now: rs(customers.reduce((s, c) => s + Math.max(0, c.balance_paise), 0)),
     top_dues, notes: [],
   };
-  ins.notes = notesFor(ins);
+  ins.notes = notesFor(ins, full.length);
   return ins;
 }
 
 const fmt = (n: number) => Math.round(n).toLocaleString("en-IN");
 
 /** A few plain-language findings, most useful first. */
-function notesFor(i: Insights): string[] {
+function notesFor(i: Insights, activeDays: number): string[] {
   const out: string[] = [];
+  const enough = activeDays >= 21; // weekday patterns and rates need about three weeks of history
   if (i.mtd.prev_sales > 0 && i.mtd.cmp_sales > 0) {
     const ch = Math.round(((i.mtd.cmp_sales - i.mtd.prev_sales) / i.mtd.prev_sales) * 100);
     out.push(`Is mahine rozana average bikri ₹${fmt(i.mtd.cmp_sales)} hai, ${i.mtd.prev_label} mein ₹${fmt(i.mtd.prev_sales)} thi: ${ch >= 0 ? `${ch}% zyada` : `${-ch}% kam`}.`);
   }
   const best = [...i.weekdays].sort((a, b) => b.avg_sales - a.avg_sales)[0];
   const worst = [...i.weekdays].sort((a, b) => a.avg_sales - b.avg_sales)[0];
-  if (best && best.avg_sales > 0) out.push(`${best.day}vaar sabse achha din hai (avg ₹${fmt(best.avg_sales)}); ${worst.day}vaar sabse halka (₹${fmt(worst.avg_sales)}).`);
+  if (enough && best && best.avg_sales > 0 && worst.avg_sales > 0) out.push(`${best.day}vaar sabse achha din hai (avg ₹${fmt(best.avg_sales)}); ${worst.day}vaar sabse halka (₹${fmt(worst.avg_sales)}).`);
   const late = i.top_dues.filter((d) => (d.days ?? 0) >= 15);
   if (late.length) out.push(`${late.map((d) => `${d.name} (₹${fmt(d.balance)}, ${d.days} din)`).join(", ")} ka udhaar 15 din se zyada purana hai. Reminder bhejein.`);
-  if (i.recovery_rate != null) out.push(`Pichhle 30 din mein jitna udhaar diya, uska ${i.recovery_rate}% wapas aaya.`);
+  if (enough && i.recovery_rate != null) out.push(`Pichhle 30 din mein jitna udhaar diya, uska ${i.recovery_rate}% wapas aaya.`);
   const tot = i.split.cash + i.split.upi + i.split.udhaar;
-  if (tot > 0) out.push(`${Math.round((i.split.upi / tot) * 100)}% bikri UPI se, ${Math.round((i.split.cash / tot) * 100)}% cash, ${Math.round((i.split.udhaar / tot) * 100)}% udhaar.`);
-  if (i.top_items[0]) out.push(`Sabse zyada kamai ${i.top_items[0].name} se: ₹${fmt(i.top_items[0].amount)} (${i.top_items[0].count} baar bika).`);
+  if (tot > 0 && activeDays >= 7) out.push(`${Math.round((i.split.upi / tot) * 100)}% bikri UPI se, ${Math.round((i.split.cash / tot) * 100)}% cash, ${Math.round((i.split.udhaar / tot) * 100)}% udhaar.`);
+  if (i.top_items[0] && i.top_items[0].count >= 3) out.push(`Sabse zyada kamai ${i.top_items[0].name} se: ₹${fmt(i.top_items[0].amount)} (${i.top_items[0].count} baar bika).`);
+  if (!enough) out.push(`Munim ${activeDays <= 1 ? "abhi shuru hua hai" : `${activeDays} din se chal raha hai`}. 3 hafte ke data ke baad hafte ke din aur wapsi ka hisaab bhi dikhega.`);
   return out;
 }
