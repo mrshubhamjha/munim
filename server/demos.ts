@@ -21,6 +21,10 @@ export interface CtxProvider {
   prepare(req: Request, res: Response): void;
   get(req: Request): Ctx;
   readonly mode: "shared" | "per_visitor";
+  /** A stable id for the shop this request uses (bills remember it for payment webhooks). */
+  keyOf?(req: Request): string;
+  /** Reopen a shop by that id (a webhook has no cookie). Null if it no longer exists. */
+  byKey?(key: string): Ctx | null;
 }
 
 export function makeCtx(db: DB, llm: LlmParse | null): Ctx {
@@ -31,7 +35,7 @@ export function makeCtx(db: DB, llm: LlmParse | null): Ctx {
 /** One ledger for everyone: local runs and `docker compose up`. */
 export function sharedProvider(db: DB, llm: LlmParse | null = null): CtxProvider {
   const ctx = makeCtx(db, llm);
-  return { mode: "shared", prepare: () => {}, get: () => ctx };
+  return { mode: "shared", prepare: () => {}, get: () => ctx, keyOf: () => "shared", byKey: (k) => (k === "shared" ? ctx : null) };
 }
 
 export const DEMO_COOKIE = "munim_demo";
@@ -86,6 +90,16 @@ export class DemoPool implements CtxProvider {
   get(req: Request): Ctx {
     const id = (req as DemoRequest).demoId;
     if (!id || !ID_RE.test(id)) throw new Error("demo id missing: prepare() was not called");
+    return this.ctxFor(id);
+  }
+
+  keyOf(req: Request): string {
+    return `demo:${(req as DemoRequest).demoId}`;
+  }
+
+  byKey(key: string): Ctx | null {
+    const id = key.startsWith("demo:") ? key.slice(5) : "";
+    if (!ID_RE.test(id) || !fs.existsSync(this.file(id))) return null;
     return this.ctxFor(id);
   }
 

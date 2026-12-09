@@ -150,6 +150,10 @@ export class Accounts {
     return { shop_id: row.shop_id, phone: row.phone, created_at: row.created_at };
   }
 
+  byShopId(shopId: string): Account | null {
+    return (this.db.prepare("SELECT * FROM accounts WHERE shop_id=?").get(shopId) as Account | undefined) ?? null;
+  }
+
   logout(token: string | null): void {
     if (token) this.db.prepare("DELETE FROM sessions WHERE token_hash=?").run(sha(token));
   }
@@ -207,6 +211,20 @@ export class AccountProvider implements CtxProvider {
     if (account) return this.shop(account);
     if (!isDemo(req)) throw new AuthError("Pehle login karein.", 401);
     return this.fallback.get(req);
+  }
+
+  keyOf(req: Request): string {
+    const a = accountOf(req);
+    if (a) return `acct:${a.shop_id}`;
+    return this.fallback.keyOf?.(req) ?? "shared";
+  }
+
+  byKey(key: string): Ctx | null {
+    if (key.startsWith("acct:")) {
+      const a = this.accounts.byShopId(key.slice(5));
+      return a ? this.shop(a) : null;
+    }
+    return this.fallback.byKey?.(key) ?? null;
   }
 
   /** Open (or create, empty) an account's ledger. */

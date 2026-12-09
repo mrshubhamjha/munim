@@ -8,6 +8,7 @@ import { DemoPool } from "./demos";
 import { createPhotoReader, createGeminiPhotoReader } from "./importer";
 import { PayLinks } from "./paylinks";
 import { Accounts, AccountProvider, senderFromEnv } from "./accounts";
+import { Razorpay, rzpFromEnv } from "./razorpay";
 import { sharedProvider } from "./demos";
 
 const config = readConfig();
@@ -35,7 +36,10 @@ setInterval(() => accounts.cleanup(), 3_600_000).unref();
 const allowDemo = (process.env.ALLOW_DEMO || "").trim() === "1";
 const provider = new AccountProvider(accounts, pool ?? sharedProvider(openDb(), llm), path.join(dataDir, "shops"), llm, { requireLogin: !allowDemo });
 const photoEngine = photo ? (geminiKey ? "Gemini" : "Claude") : null;
-const { app } = createApp(provider, config, llm, { photo, photoEngine, payLinks });
+// Razorpay payment links for bills (optional): paid bills are detected by webhook or status checks.
+const rzpCfg = rzpFromEnv();
+const razorpay = rzpCfg ? new Razorpay(rzpCfg, path.join(dataDir, "razorpay.db")) : null;
+const { app } = createApp(provider, config, llm, { photo, photoEngine, payLinks, razorpay });
 const port = Number(process.env.PORT) || 3000;
 
 app.listen(port, () => {
@@ -45,5 +49,6 @@ app.listen(port, () => {
   console.log(`  voice:    ${config.sarvamKey ? `Sarvam ${config.sarvamModel}` : "Browser voice (Sarvam key not set)"}`);
   console.log(`  parser:   rules${config.llmKey ? ` + LLM (${config.llmModel})` : " only (LLM key not set)"}`);
   console.log(`  login:    ${allowDemo ? "optional (demo without login)" : "required"}, mobile + OTP (${otpSender.mode === "sms" ? "SMS via MSG91" : "TEST MODE: code shown on screen, set OTP_PROVIDER=msg91 for real SMS"})`);
+  console.log(`  bills:    ${razorpay ? `Razorpay payment links (${razorpay.testMode ? "TEST mode" : "LIVE"})${rzpCfg?.webhookSecret ? " + webhook" : ", no webhook secret (status checks only)"}` : "shop UPI QR (Razorpay keys not set)"}`);
   console.log(`  import:   PDF, Excel, CSV, Tally XML, contacts${photo ? ` + khata photos (${visionModel})` : " (khata photos need GEMINI_API_KEY or LLM_API_KEY)"}`);
 });

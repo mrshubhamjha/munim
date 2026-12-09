@@ -426,6 +426,9 @@ select.input { padding-left: 2px; }
 .voice-inner.has-step .composer-hint { display: none; }
 .voice-inner.has-step .transcript { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-height: 0; font-size: 17px; }
 /* Bill: items, QR, then three actions in a row */
+.rzp-wait { animation: rzp-pulse 1.4s ease-in-out infinite; }
+@keyframes rzp-pulse { 50% { opacity: 0.4; } }
+@media (prefers-reduced-motion: reduce) { .rzp-wait { animation: none; } }
 .bill { display: grid; gap: 12px; margin-top: 4px; }
 .bill-items { display: grid; gap: 0; }
 .bill-row { padding: 7px 0; }

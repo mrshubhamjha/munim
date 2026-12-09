@@ -18,6 +18,9 @@ export const BillSchema = z.object({
   upi_link: z.string(),
   wa_link: z.string(),
   message: z.string(),
+  /** Razorpay payment link for this bill (when Razorpay keys are set). */
+  pay_link_id: z.string().nullable().optional(),
+  pay_url: z.string().nullable().optional(),
 });
 export type Bill = z.infer<typeof BillSchema>;
 export type Pending = z.infer<typeof PendingSchema>;

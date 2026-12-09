@@ -20,7 +20,7 @@ type Step =
   | { type: "reminder"; reply: string; wa_link: string; upi_link: string; message: string }
   | { type: "bulk_reminder"; reply: string; items: { customer_id: number; name: string; balance_paise: number; wa_link: string }[]; missing: { id: number; name: string; balance_paise: number }[] }
   | { type: "summary"; reply: string; summary: DaySummary }
-  | { type: "bill"; reply: string; customer_name: string | null; options: Option[]; draft: unknown; bill: { items: { name: string; qty_text: string | null; amount: number }[]; total: number; upi_link: string; wa_link: string } }
+  | { type: "bill"; reply: string; customer_name: string | null; options: Option[]; draft: unknown; bill: { items: { name: string; qty_text: string | null; amount: number }[]; total: number; upi_link: string; wa_link: string; pay_link_id?: string | null; pay_url?: string | null } }
   | { type: "undone"; reply: string }
   | { type: "corrected"; reply: string }
   | { type: "question"; reply: string; options: Option[]; draft: unknown; big?: boolean }
@@ -78,12 +78,39 @@ export function VoicePanel({ lang, engine, onChanged }: { lang: Lang; engine: En
     return () => clearTimeout(t);
   }, [undoLeft]);
 
+  // Razorpay bills waiting for payment: checked every 3 s (webhook or not), for up to 30 min.
+  const watching = useRef(new Map<string, number>());
+  const [paidLinks, setPaidLinks] = useState<string[]>([]);
+  const watchBill = useCallback((id: string) => { if (!watching.current.has(id)) watching.current.set(id, Date.now()); }, []);
+  useEffect(() => {
+    const t = window.setInterval(async () => {
+      for (const [id, since] of [...watching.current]) {
+        if (Date.now() - since > 30 * 60_000) { watching.current.delete(id); continue; }
+        try {
+          const r = await api.get<{ status: string; reply: string | null }>(`/api/bills/${encodeURIComponent(id)}/status`);
+          if (r.status === "paid") {
+            watching.current.delete(id);
+            setPaidLinks((p) => [...p, id]);
+            setStep({ type: "info", reply: `✓ ${r.reply ?? "Payment mil gaya."}` } as Step);
+            draft.current = null;
+            void speak(r.reply ?? "Payment mil gaya.", lang);
+            onChanged();
+          } else if (r.status !== "created") watching.current.delete(id);
+        } catch { /* offline or logged out: try again next tick */ }
+      }
+    }, 3000);
+    return () => window.clearInterval(t);
+  }, [lang, onChanged]);
+
   const handleStep = useCallback(
     (s: Step): Promise<void> => {
       setStep(s);
       if (s.type === "bulk_reminder") setSentTo([]);
       setBillQr(null);
-      if (s.type === "bill" && s.bill.upi_link) QRCode.toDataURL(s.bill.upi_link, { margin: 1, width: 440 }).then(setBillQr).catch(() => setBillQr(null));
+      // Razorpay link when set up (Munim then learns when it's paid), else the shop's own UPI.
+      const payTarget = s.type === "bill" ? (s.bill.pay_url || s.bill.upi_link) : "";
+      if (payTarget) QRCode.toDataURL(payTarget, { margin: 1, width: 440 }).then(setBillQr).catch(() => setBillQr(null));
+      if (s.type === "bill" && s.bill.pay_link_id) watchBill(s.bill.pay_link_id);
       const spoken = speak(s.reply, lang);
       draft.current = s.type === "question" || s.type === "bill" ? s.draft : null;
       if (s.type === "saved") setUndoLeft(UNDO_MS);
@@ -96,7 +123,7 @@ export function VoicePanel({ lang, engine, onChanged }: { lang: Lang; engine: En
       if (s.type === "unknown") setFixText(s.transcript);
       return spoken;
     },
-    [lang, onChanged],
+    [lang, onChanged, watchBill],
   );
 
   const send = useCallback(
@@ -487,7 +514,11 @@ export function VoicePanel({ lang, engine, onChanged }: { lang: Lang; engine: En
                 </div>
                 <div className="bill-pay">
                   {billQr && <img className="bill-qr" src={billQr} alt={`UPI QR code for ${rupees(Math.round(step.bill.total * 100))}`} />}
-                  <div className="small muted bill-note">Scan karke exact {rupees(Math.round(step.bill.total * 100))} pay karein</div>
+                  <div className="small muted bill-note">
+                    {step.bill.pay_link_id
+                      ? <>{paidLinks.includes(step.bill.pay_link_id) ? "✓ Paid" : <>Scan karke {rupees(Math.round(step.bill.total * 100))} pay karein · <span className="rzp-wait">payment ka intezaar…</span></>}</>
+                      : <>Scan karke exact {rupees(Math.round(step.bill.total * 100))} pay karein</>}
+                  </div>
                 </div>
                 <div className="bill-actions">
                   {step.options.map((o) => <button key={o.value} className="btn option-btn" onClick={() => choose(o.value)} disabled={busy}>{o.label}</button>)}

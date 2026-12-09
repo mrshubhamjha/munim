@@ -9,6 +9,7 @@ import { sharedProvider, type CtxProvider } from "./demos";
 import { z } from "zod";
 import { parseImportFile, fileHash, ImportError, round2, IMPORT_FORMATS, type PhotoReader } from "./importer";
 import type { PayLinks } from "./paylinks";
+import { Razorpay, RazorpayError, verifyWebhook, type BillPayRow } from "./razorpay";
 import { payPagePath } from "./replies";
 import { RateLimiter } from "./ratelimit";
 import { synthesizeSarvam, AudioCache, TtsError, TTS_MAX_CHARS } from "./tts";
@@ -45,7 +46,7 @@ export function readConfig(env = process.env): AppConfig {
  * `ledger` is one database shared by everyone, or a provider that picks a
  * ledger per request (a separate demo per visitor on the public link).
  */
-export function createApp(ledger: DB | CtxProvider, config: AppConfig = readConfig(), llm: LlmParse | null = null, opts: { photo?: PhotoReader | null; photoEngine?: string | null; payLinks?: PayLinks | null } = {}) {
+export function createApp(ledger: DB | CtxProvider, config: AppConfig = readConfig(), llm: LlmParse | null = null, opts: { photo?: PhotoReader | null; photoEngine?: string | null; payLinks?: PayLinks | null; razorpay?: Razorpay | null } = {}) {
   const provider: CtxProvider = "get" in ledger && "prepare" in ledger ? ledger : sharedProvider(ledger as DB, llm);
   const sttLimit = new RateLimiter(config.perMinute ?? 20, config.perDay ?? 1000);
   const llmLimit = new RateLimiter(config.perMinute ?? 20, config.perDay ?? 1000);
@@ -53,18 +54,36 @@ export function createApp(ledger: DB | CtxProvider, config: AppConfig = readConf
   const ttsLimit = new RateLimiter((config.perMinute ?? 20) * 2, (config.perDay ?? 1000) * 2);
   const ttsCache = new AudioCache();
   const accounts = provider instanceof AccountProvider ? provider.accounts : null;
+  const rzp = opts.razorpay ?? null;
+  const shopKey = (req: express.Request) => provider.keyOf?.(req) ?? "shared";
+
+  /** A paid bill that was put on udhaar: record the payment against that customer (once). */
+  const applyPaid = (row: BillPayRow) => {
+    if (!rzp || !rzp.claimApply(row.link_id) || !row.credited || !row.customer_id) return;
+    const ctx = provider.byKey?.(row.shop_key);
+    if (!ctx || !ctx.store.customer(row.customer_id)) return;
+    ctx.store.addEntry({ customer_id: row.customer_id, type: "payment", amount_paise: row.amount_paise, note: "Bill ka payment (Razorpay)", source: "manual", utr: row.payment_id });
+  };
+  const paidReply = (lang: string, name: string | null, paise: number) => {
+    const amt = (paise / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 });
+    if (lang === "en") return `${name ? `${name} paid` : "Paid"} ₹${amt}. Bill payment received.`;
+    if (lang === "mr") return `${name ? `${name} ne` : ""} ${amt} rupaye dile. Bill che paise milale.`.trim();
+    return `${name ? `${name} ne` : ""} ${amt} rupaye de diye. Bill ka payment mil gaya.`.trim();
+  };
   const otpLimit = new RateLimiter(5, 2000);
   const app = express();
   app.set("trust proxy", 1); // real client IP behind Railway/Render proxies
   app.use("/api/stt", express.json({ limit: "8mb" }));
   app.use("/api/import", express.json({ limit: "8mb" }));
+  // Razorpay signs the exact bytes it sends: keep the raw body for the webhook.
+  app.use("/api/webhooks/razorpay", express.raw({ type: "*/*", limit: "1mb" }));
   app.use(express.json({ limit: "1mb" }));
   // Per-visitor demos: give a new visitor their cookie on the first request (the page itself).
   app.use((req, res, next) => { provider.prepare(req, res); next(); });
   // Login required (no demo): every shop API needs a session. Login, health and the customer pay links stay open.
   if (provider instanceof AccountProvider && provider.requireLogin) {
     app.use("/api", (req, res, next) => {
-      if (accountOf(req) || isDemo(req) || req.path.startsWith("/auth/") || req.path === "/health") return next();
+      if (accountOf(req) || isDemo(req) || req.path.startsWith("/auth/") || req.path.startsWith("/webhooks/") || req.path === "/health") return next();
       res.status(401).json({ error: "Pehle login karein.", login: { otp_mode: provider.accounts.otpMode } });
     });
   }
@@ -149,6 +168,65 @@ export function createApp(ledger: DB | CtxProvider, config: AppConfig = readConf
   // Which commit is running (Railway sets RAILWAY_GIT_COMMIT_SHA): `npm run live` compares it with GitHub.
   const commit = (process.env.RAILWAY_GIT_COMMIT_SHA || process.env.GIT_COMMIT || "").trim().slice(0, 7) || null;
   const startedAt = new Date().toISOString();
+  /** Bills get a Razorpay link (QR + WhatsApp); udhaar / "paise mil gaye" choices update it. */
+  async function withRazorpay(req: express.Request, body: { choice?: unknown; draft?: { bill?: { pay_link_id?: string | null } | null } | null }, step: Awaited<ReturnType<ReturnType<typeof provider.get>["flow"]["handle"]>>) {
+    const prevLink = body.draft?.bill?.pay_link_id ?? null;
+    if (prevLink && body.choice === "credit" && step.type === "saved") rzp!.markCredited(prevLink, shopKey(req), step.customer.id);
+    if (prevLink && body.choice === "paid") void rzp!.cancel(prevLink);
+    if (step.type !== "bill" || step.bill.pay_link_id) return;
+    const { store } = provider.get(req);
+    const shop = store.shop();
+    const amountPaise = Math.round(step.bill.total * 100);
+    try {
+      const row = await rzp!.createBillLink({
+        shopKey: shopKey(req), amountPaise,
+        description: `${shop.name}: ${step.bill.items.map((i) => `${i.qty_text ? `${i.qty_text} ` : ""}${i.name}`).join(", ")}`,
+        customerId: step.draft.customer_id ?? null, customerName: step.customer_name, shopName: shop.name,
+      });
+      const message = step.bill.message.replace(/https?:\/\/\S+/, row.short_url);
+      const wa = step.bill.wa_link ? step.bill.wa_link.replace(/\?text=.*$/, `?text=${encodeURIComponent(message)}`) : "";
+      const bill = { ...step.bill, pay_link_id: row.link_id, pay_url: row.short_url, message, wa_link: wa };
+      step.bill = bill;
+      if (step.draft.bill) step.draft.bill = bill;
+    } catch (e) {
+      console.warn(`[razorpay] link failed: ${(e as Error).message}`);
+    }
+  }
+
+  // Is this bill paid? Asks Razorpay too (so it works where webhooks can't reach, like localhost).
+  app.get("/api/bills/:id/status", async (req, res) => {
+    if (!rzp) return res.status(501).json({ error: "Razorpay not set" });
+    let row = rzp.row(String(req.params.id));
+    if (!row || row.shop_key !== shopKey(req)) return res.status(404).json({ error: "not found" });
+    try { row = (await rzp.refresh(row.link_id)) ?? row; } catch (e) { if (!(e instanceof RazorpayError)) throw e; }
+    if (row.status === "paid") applyPaid(row);
+    const { store } = provider.get(req);
+    res.json({
+      status: row.status, amount_paise: row.amount_paise, customer_name: row.customer_name,
+      reply: row.status === "paid" ? paidReply(store.shop().reply_language, row.customer_name, row.amount_paise) : null,
+    });
+  });
+
+  // Razorpay calls this when a payment link is paid (set the URL + secret in the Razorpay dashboard).
+  app.post("/api/webhooks/razorpay", (req, res) => {
+    if (!rzp) return res.status(501).json({ error: "Razorpay not set" });
+    const raw = Buffer.isBuffer(req.body) ? req.body : Buffer.from("");
+    if (!verifyWebhook(raw, req.get("x-razorpay-signature"), rzp.cfg.webhookSecret)) {
+      console.warn("[razorpay] webhook with a bad signature ignored");
+      return res.status(400).json({ error: "bad signature" });
+    }
+    let body: unknown;
+    try { body = JSON.parse(raw.toString("utf8")); } catch { return res.status(400).json({ error: "bad json" }); }
+    const w = Razorpay.linkFromWebhook(body);
+    if (w.paid && w.linkId) {
+      rzp.markPaid(w.linkId, w.paymentId);
+      const row = rzp.row(w.linkId);
+      if (row?.status === "paid") applyPaid(row);
+      console.log(`[razorpay] bill paid: ${w.linkId}`);
+    }
+    res.json({ ok: true });
+  });
+
   app.get("/api/health", (_req, res) => {
     res.json({ ok: true, commit, started_at: startedAt });
   });
@@ -160,6 +238,7 @@ export function createApp(ledger: DB | CtxProvider, config: AppConfig = readConf
       totals: store.totals(),
       keys: { wispr: !!config.wisprKey, llm: !!config.llmKey, tts: !!config.sarvamKey, photo: !!opts.photo },
       photo_engine: opts.photo ? opts.photoEngine ?? null : null,
+      razorpay: rzp ? { test_mode: rzp.testMode } : null,
       private_demo: provider.mode === "per_visitor" && !accountOf(req),
       account: accountOf(req) ? { phone: accountOf(req)!.phone } : null,
       login: accounts ? { otp_mode: accounts.otpMode } : null,
@@ -225,6 +304,7 @@ export function createApp(ledger: DB | CtxProvider, config: AppConfig = readConf
         // Over the limit: rules only, no LLM call.
         allow_llm: !!llm && llmLimit.allow(req.ip ?? "?"),
       });
+      if (rzp) await withRazorpay(req, b, step);
       res.json(step);
     } catch (e) {
       next(e);

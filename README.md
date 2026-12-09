@@ -70,6 +70,8 @@ No `.env` file or keys are needed. On first start, Munim seeds a demo shop, **Sh
 | `LLM_VISION_MODEL` | Claude model that reads photos of a paper khata (Import), when no Gemini key | `claude-opus-5-5` |
 | `RATE_LIMIT_PER_MINUTE` | Wispr/LLM requests per minute per IP | `20` |
 | `RATE_LIMIT_PER_DAY` | Wispr/LLM requests per day in total | `1000` |
+| `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` | Voice bills get a Razorpay payment link (its QR and WhatsApp link); the bill turns **Paid ✓** by itself, and a bill put on udhaar is cleared when paid. Test keys work without KYC | Bills use the shop's own UPI QR |
+| `RAZORPAY_WEBHOOK_SECRET` | Lets Razorpay tell the live site instantly (`/api/webhooks/razorpay`, event `payment_link.paid`). Without it Munim asks Razorpay every few seconds while a bill is open | Status checks only |
 | `ALLOW_DEMO` | `1` lets visitors use the demo shop without logging in | Login required: the app opens on the login screen (mobile + OTP), and each account gets its own empty khata in `data/shops/` |
 | `DEMO_MODE` | `per_visitor` gives every visitor a private copy of the demo shop (a cookie picks `data/demos/<id>.db`; unused copies are deleted after 7 days). The live link uses this so judges don't see each other's entries | One shared ledger in `data/munim.db` |
 | `PORT` | HTTP port (hosting platforms set this) | `3000` |

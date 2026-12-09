@@ -1,0 +1,148 @@
+import { describe, it, expect, afterEach } from "vitest";
+import crypto from "node:crypto";
+import type { AddressInfo } from "node:net";
+import type { Server } from "node:http";
+import { createApp } from "./app";
+import { openDb } from "./db";
+import { Razorpay, verifyWebhook, rzpFromEnv } from "./razorpay";
+
+const SECRET = "whsec_test_value_123";
+const sign = (body: string, secret = SECRET) => crypto.createHmac("sha256", secret).update(body).digest("hex");
+
+/** A fake Razorpay API: payment links that the test can mark paid. */
+function fakeRzp() {
+  const links = new Map<string, { status: string; amount: number; payments: { payment_id: string; status: string }[] }>();
+  let n = 0;
+  const seen: { method: string; url: string; auth: string; body: unknown }[] = [];
+  const f = (async (url: string, init: RequestInit) => {
+    const u = String(url).replace("https://api.razorpay.com/v1", "");
+    seen.push({ method: init.method!, url: u, auth: (init.headers as Record<string, string>).Authorization, body: init.body ? JSON.parse(String(init.body)) : null });
+    if (init.method === "POST" && u === "/payment_links") {
+      const id = `plink_${++n}`;
+      links.set(id, { status: "created", amount: (seen.at(-1)!.body as { amount: number }).amount, payments: [] });
+      return new Response(JSON.stringify({ id, short_url: `https://rzp.io/rzp/${id}` }));
+    }
+    const m = u.match(/^\/payment_links\/([^/]+)(\/cancel)?$/);
+    if (m && links.has(m[1])) {
+      if (m[2]) links.get(m[1])!.status = "cancelled";
+      return new Response(JSON.stringify({ id: m[1], ...links.get(m[1]) }));
+    }
+    return new Response(JSON.stringify({ error: { description: "not found" } }), { status: 404 });
+  }) as unknown as typeof fetch;
+  return { f, links, seen, pay: (id: string) => { const l = links.get(id)!; l.status = "paid"; l.payments.push({ payment_id: "pay_TEST1", status: "captured" }); } };
+}
+
+let server: Server | null = null;
+afterEach(() => { server?.close(); server = null; });
+
+async function start(fake: ReturnType<typeof fakeRzp>, now = () => Date.now()) {
+  const db = openDb(":memory:");
+  const rzp = new Razorpay({ keyId: "rzp_test_abc", keySecret: "sec", webhookSecret: SECRET }, ":memory:", fake.f, now);
+  const { app } = createApp(db, { wisprKey: "", llmKey: "", llmModel: "x" }, null, { razorpay: rzp });
+  server = app.listen(0);
+  await new Promise((r) => server!.once("listening", r));
+  const base = `http://127.0.0.1:${(server!.address() as AddressInfo).port}`;
+  const post = async (url: string, body: unknown, headers: Record<string, string> = {}) => {
+    const r = await fetch(base + url, { method: "POST", headers: { "Content-Type": "application/json", ...headers }, body: typeof body === "string" ? body : JSON.stringify(body) });
+    return { status: r.status, body: await r.json() };
+  };
+  const get = async (url: string) => { const r = await fetch(base + url); return { status: r.status, body: await r.json() }; };
+  return { db, rzp, post, get };
+}
+
+describe("Razorpay helpers", () => {
+  it("verifies webhook signatures (and rejects wrong or missing ones)", () => {
+    const body = '{"event":"payment_link.paid"}';
+    expect(verifyWebhook(body, sign(body), SECRET)).toBe(true);
+    expect(verifyWebhook(body, sign(body, "other"), SECRET)).toBe(false);
+    expect(verifyWebhook(body + " ", sign(body), SECRET)).toBe(false);
+    expect(verifyWebhook(body, undefined, SECRET)).toBe(false);
+    expect(verifyWebhook(body, sign(body), undefined)).toBe(false);
+  });
+  it("reads keys from env only when both are set", () => {
+    expect(rzpFromEnv({})).toBeNull();
+    expect(rzpFromEnv({ RAZORPAY_KEY_ID: "rzp_test_x" })).toBeNull();
+    expect(rzpFromEnv({ RAZORPAY_KEY_ID: "rzp_test_x", RAZORPAY_KEY_SECRET: "s" })).toMatchObject({ keyId: "rzp_test_x", webhookSecret: undefined });
+  });
+  it("finds the link in a payment_link.paid webhook", () => {
+    expect(Razorpay.linkFromWebhook({ event: "payment_link.paid", payload: { payment_link: { entity: { id: "plink_9" } }, payment: { entity: { id: "pay_9" } } } }))
+      .toEqual({ linkId: "plink_9", paymentId: "pay_9", paid: true });
+    expect(Razorpay.linkFromWebhook({ event: "payment.failed", payload: {} }).paid).toBe(false);
+  });
+});
+
+describe("bills with Razorpay", () => {
+  const BILL = "Ramesh ko adha kilo kanda 30 rupaye, ek kilo tamatar 50 rupaye, bill banao";
+
+  it("a bill gets a payment link: QR target, WhatsApp text and draft carry it", async () => {
+    const fake = fakeRzp(); const { post, get } = await start(fake);
+    const st = await get("/api/state");
+    expect(st.body.razorpay).toEqual({ test_mode: true });
+    const r = await post("/api/command", { text: BILL });
+    expect(r.body.type).toBe("bill");
+    expect(r.body.bill).toMatchObject({ pay_link_id: "plink_1", pay_url: "https://rzp.io/rzp/plink_1" });
+    expect(r.body.draft.bill.pay_link_id).toBe("plink_1");
+    expect(fake.seen[0].auth).toBe("Basic " + Buffer.from("rzp_test_abc:sec").toString("base64"));
+    expect((fake.seen[0].body as { amount: number }).amount).toBe(8000);
+    expect(r.body.bill.message).toContain("https://rzp.io/rzp/plink_1");
+    if (r.body.bill.wa_link) expect(decodeURIComponent(r.body.bill.wa_link)).toContain("https://rzp.io/rzp/plink_1");
+  });
+
+  it("status check: created, then paid via Razorpay (no webhook needed)", async () => {
+    let t = 1_700_000_000_000; const fake = fakeRzp(); const { post, get } = await start(fake, () => t);
+    const r = await post("/api/command", { text: BILL });
+    expect((await get("/api/bills/plink_1/status")).body.status).toBe("created");
+    fake.pay("plink_1"); t += 3500;
+    const s = await get("/api/bills/plink_1/status");
+    expect(s.body.status).toBe("paid");
+    expect(s.body.reply).toMatch(/Ramesh ne 80 rupaye de diye/);
+    expect(r.body.type).toBe("bill");
+  });
+
+  it("udhaar first, then a webhook payment clears it exactly once", async () => {
+    const fake = fakeRzp(); const { post, get, db } = await start(fake);
+    const before = (await get("/api/state")).body.totals.total_paise;
+    const bill = await post("/api/command", { text: BILL });
+    const credit = await post("/api/command", { text: "", draft: bill.body.draft, choice: "credit" });
+    expect(credit.body.type).toBe("saved");
+    expect((await get("/api/state")).body.totals.total_paise).toBe(before + 8000);
+
+    const payload = JSON.stringify({ event: "payment_link.paid", payload: { payment_link: { entity: { id: "plink_1", status: "paid" } }, payment: { entity: { id: "pay_ABC" } } } });
+    expect((await post("/api/webhooks/razorpay", payload, { "x-razorpay-signature": "nope" })).status).toBe(400);
+    expect((await post("/api/webhooks/razorpay", payload, { "x-razorpay-signature": sign(payload) })).status).toBe(200);
+    await post("/api/webhooks/razorpay", payload, { "x-razorpay-signature": sign(payload) }); // retried by Razorpay
+    await get("/api/bills/plink_1/status");
+    expect((await get("/api/state")).body.totals.total_paise).toBe(before);
+    const pays = db.prepare("SELECT amount_paise, utr FROM entries WHERE type='payment' AND note LIKE '%Razorpay%'").all();
+    expect(pays).toEqual([{ amount_paise: 8000, utr: "pay_ABC" }]);
+  });
+
+  it("'Paise mil gaye' cancels the link; a bill paid without udhaar adds no ledger entry", async () => {
+    const fake = fakeRzp(); const { post, get, db } = await start(fake);
+    const bill = await post("/api/command", { text: BILL });
+    await post("/api/command", { text: "", draft: bill.body.draft, choice: "paid" });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(fake.links.get("plink_1")!.status).toBe("cancelled");
+    const bill2 = await post("/api/command", { text: BILL });
+    const payload = JSON.stringify({ event: "payment_link.paid", payload: { payment_link: { entity: { id: bill2.body.bill.pay_link_id } }, payment: { entity: { id: "pay_X" } } } });
+    await post("/api/webhooks/razorpay", payload, { "x-razorpay-signature": sign(payload) });
+    expect((await get(`/api/bills/${bill2.body.bill.pay_link_id}/status`)).body.status).toBe("paid");
+    expect(db.prepare("SELECT COUNT(*) n FROM entries WHERE note LIKE '%Razorpay%'").get()).toEqual({ n: 0 });
+  });
+
+  it("if Razorpay is down the bill still works with the shop's UPI QR", async () => {
+    const down = { f: (async () => { throw new Error("ECONNRESET"); }) as unknown as typeof fetch } as ReturnType<typeof fakeRzp>;
+    const { post } = await start(down);
+    const r = await post("/api/command", { text: BILL });
+    expect(r.body.type).toBe("bill");
+    expect(r.body.bill.pay_link_id ?? null).toBeNull();
+    expect(r.body.bill.upi_link).toMatch(/^upi:\/\/pay\?/);
+  });
+
+  it("another shop can't read a bill's status", async () => {
+    const fake = fakeRzp(); const { post, get, rzp } = await start(fake);
+    await post("/api/command", { text: BILL });
+    rzp.db.prepare("UPDATE bill_pay SET shop_key='acct:someone-else'").run();
+    expect((await get("/api/bills/plink_1/status")).status).toBe(404);
+  });
+});
