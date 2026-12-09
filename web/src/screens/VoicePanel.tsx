@@ -543,7 +543,7 @@ export function VoicePanel({ lang, engine, onChanged }: { lang: Lang; engine: En
         {notice && <div className="notice small">{notice}</div>}
 
         <div className="transcript" aria-live="polite">
-          {shownTranscript ? <>“{shownTranscript}”</> : !used ? null : <span className="muted">Mic dabaakar boliye</span>}
+          {shownTranscript ? <>“{shownTranscript}”</> : handsFree ? <span className="muted">Bas boliye: “Munim, Ramesh ne 120 ka saaman liya”</span> : !used ? null : <span className="muted">Box mein Wispr Flow se boliye</span>}
         </div>
 
         {!used && !step && !listening && (
@@ -558,7 +558,7 @@ export function VoicePanel({ lang, engine, onChanged }: { lang: Lang; engine: En
         <form className="composer" onSubmit={submitTyped}>
           <div className={`composer-box ${listening ? "listening" : ""}`}>
             <input ref={typeBox} className="composer-input" value={typed} onChange={(e) => onTyped(e.target.value)}
-              placeholder={listening ? "Sun raha hoon…" : "Wispr Flow se boliye…"} aria-label="Bolkar ya likhkar bhejiye" autoFocus={typing || flowMic} />
+              placeholder={handsFree ? "Hands-free: “Munim, …” boliye" : listening ? "Sun raha hoon…" : "Wispr Flow se boliye…"} aria-label="Bolkar ya likhkar bhejiye" autoFocus={typing || flowMic} />
             <button className="composer-send" type="submit" disabled={busy || !typed.trim()} aria-label="Bhejein">Bhejein <span aria-hidden>→</span></button>
           </div>
           {(listening || busy || handsFree) && (
@@ -571,7 +571,9 @@ export function VoicePanel({ lang, engine, onChanged }: { lang: Lang; engine: En
             </div>
           )}
           <div className="composer-tools">
-            <span className="composer-hint"><b>Wispr Flow</b> se boliye: box mein click karke <kbd>fn</kbd> dabaaiye, apne aap bhej denge.</span>
+            <span className="composer-hint">{handsFree
+              ? <><b>Hands-free chalu:</b> koi button nahi. “Munim” bolkar apni baat boliye.</>
+              : <><b>Wispr Flow</b> se boliye: box mein click karke <kbd>fn</kbd> dabaaiye, apne aap bhej denge.</>}</span>
             {hasBrowserSpeech && (
               <>
                 <button type="button" className={`hf-btn ${handsFree ? "on" : ""}`} aria-pressed={handsFree} onClick={() => (handsFree ? stopHandsFree() : startHandsFree())}>
