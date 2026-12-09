@@ -421,6 +421,30 @@ select.input { padding-left: 2px; }
 .home .content { padding-bottom: 260px; }
 @media (max-width: 420px) { .composer-hint { display: none; } .composer-tools { justify-content: flex-end; } }
 
+/* A card above the bottom box never grows past the screen: it scrolls inside instead. */
+.step-card, .step-card.step-bill { max-height: calc(100dvh - 300px - env(safe-area-inset-bottom)); min-height: 0; overscroll-behavior: contain; }
+.voice-inner.has-step .composer-hint { display: none; }
+.voice-inner.has-step .transcript { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-height: 0; font-size: 17px; }
+/* Bill: items, QR, then three actions in a row */
+.bill { display: grid; gap: 12px; margin-top: 4px; }
+.bill-items { display: grid; gap: 0; }
+.bill-row { padding: 7px 0; }
+.bill-pay { display: grid; justify-items: center; gap: 6px; }
+.bill-qr { width: 168px; height: 168px; padding: 6px; }
+.bill-actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; }
+.bill-actions .btn { min-height: 48px; font-size: 16px; padding: 8px 10px; display: grid; place-items: center; line-height: 1.2; }
+.bill-actions .btn.ghost { grid-column: 1 / -1; min-height: 36px; border: 0; }
+@media (min-width: 640px) {
+  .bill { grid-template-columns: minmax(0, 1fr) auto; column-gap: 24px; align-items: start; }
+  .bill-actions { grid-column: 1 / -1; }
+}
+/* Phones: the QR (what the customer scans) comes first, then the items. */
+@media (max-width: 639px) { .bill-pay { order: -1; } }
+html[data-view="phone"] .bill { grid-template-columns: 1fr; }
+html[data-view="phone"] .bill-pay { order: -1; }
+/* Short screens: while a card is open, hide the hands-free/mic row to give the card room. */
+@media (max-height: 760px) { .voice-inner.has-step .composer-tools, .voice-inner.has-step .quiet-link { display: none; } .voice-inner.has-step ~ * { } .step-card, .step-card.step-bill { max-height: calc(100dvh - 240px - env(safe-area-inset-bottom)); } }
+
 /* Wide layout on a computer (the phone icon switches back to the phone column) */
 @media (min-width: 900px) {
   html[data-view="wide"] .app { max-width: 1160px; }

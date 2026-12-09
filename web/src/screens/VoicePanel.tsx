@@ -422,7 +422,7 @@ export function VoicePanel({ lang, engine, onChanged }: { lang: Lang; engine: En
   const shownTranscript = listening || busy ? partial : heard;
   return (
     <section className="voice-panel" aria-label="Voice">
-      <div className="voice-inner">
+      <div className={`voice-inner ${step ? "has-step" : ""}`}>
         {step && (
           <div className={`step-card step-${step.type}`} role="status" aria-live="polite">
             <div className="step-reply">{step.reply}</div>
@@ -478,14 +478,18 @@ export function VoicePanel({ lang, engine, onChanged }: { lang: Lang; engine: En
 
             {step.type === "bill" && (
               <div className="bill">
-                <div className="bill-head">{step.customer_name ? `${step.customer_name} · ` : ""}Bill</div>
-                {step.bill.items.map((i, k) => (
-                  <div key={k} className="bill-row"><span>{i.name}{i.qty_text && <span className="bill-qty"> · {i.qty_text}</span>}</span><span>{rupees(Math.round(i.amount * 100))}</span></div>
-                ))}
-                <div className="bill-row bill-total"><span>Kul</span><span>{rupees(Math.round(step.bill.total * 100))}</span></div>
-                {billQr && <img className="bill-qr" src={billQr} alt={`UPI QR code for ${rupees(Math.round(step.bill.total * 100))}`} />}
-                <div className="small muted bill-note">Scan karke exact {rupees(Math.round(step.bill.total * 100))} pay karein</div>
-                <div className="options big">
+                <div className="bill-items">
+                  <div className="bill-head">{step.customer_name ? `${step.customer_name} · ` : ""}Bill</div>
+                  {step.bill.items.map((i, k) => (
+                    <div key={k} className="bill-row"><span>{i.name}{i.qty_text && <span className="bill-qty"> · {i.qty_text}</span>}</span><span>{rupees(Math.round(i.amount * 100))}</span></div>
+                  ))}
+                  <div className="bill-row bill-total"><span>Kul</span><span>{rupees(Math.round(step.bill.total * 100))}</span></div>
+                </div>
+                <div className="bill-pay">
+                  {billQr && <img className="bill-qr" src={billQr} alt={`UPI QR code for ${rupees(Math.round(step.bill.total * 100))}`} />}
+                  <div className="small muted bill-note">Scan karke exact {rupees(Math.round(step.bill.total * 100))} pay karein</div>
+                </div>
+                <div className="bill-actions">
                   {step.options.map((o) => <button key={o.value} className="btn option-btn" onClick={() => choose(o.value)} disabled={busy}>{o.label}</button>)}
                   {step.bill.wa_link && <a className="btn wa-btn" href={step.bill.wa_link} target="_blank" rel="noopener noreferrer">WhatsApp bill</a>}
                   <button className="btn ghost" onClick={dismiss}>Cancel</button>
