@@ -380,7 +380,11 @@ export function VoicePanel({ lang, engine, onChanged, wisprBridge = false }: { l
   const wisprCall = async (action: "start" | "stop") => {
     if (!wisprBridge) {
       // Live site: the browser opens Wispr Flow's own link (Chrome asks once: tick "Always allow").
+      // Opening the link takes the focus off the box, and Wispr types only into a selected box: select it again.
+      const refocus = () => { const el = typeBox.current; if (el && document.activeElement !== el) el.focus({ preventScroll: true }); };
+      refocus();
       window.location.href = action === "start" ? "wispr-flow://start-hands-free" : "wispr-flow://stop-hands-free";
+      for (const ms of [60, 250, 600, 1200]) window.setTimeout(refocus, ms);
       return true;
     }
     try { await api.post(`/api/wispr/${action}`); return true; }
@@ -435,7 +439,10 @@ export function VoicePanel({ lang, engine, onChanged, wisprBridge = false }: { l
         typeBox.current?.focus();
         if (!(await wisprCall("start"))) break;
         setWisprListening(true);
+        const keep = window.setInterval(() => { const el = typeBox.current; if (el && document.activeElement !== el && document.hasFocus()) el.focus({ preventScroll: true }); }, 400);
         const r = await waitForPause(an, hfCancel.current);
+        window.clearInterval(keep);
+        typeBox.current?.focus({ preventScroll: true });
         await wisprCall("stop");
         setWisprListening(false);
         if (r === "cancel" || !hfOn.current) break;
