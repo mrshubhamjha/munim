@@ -13,7 +13,7 @@ import { payPagePath } from "./replies";
 import { RateLimiter } from "./ratelimit";
 import { synthesizeSarvam, AudioCache, TtsError, TTS_MAX_CHARS } from "./tts";
 import { transcribeWithWispr, buildDictionary, WisprError } from "./wispr";
-import { AccountProvider, AuthError, accountOf, readSessionToken, sessionCookie } from "./accounts";
+import { AccountProvider, AuthError, accountOf, isDemo, readSessionToken, sessionCookie, demoModeCookie } from "./accounts";
 
 export interface AppConfig {
   wisprKey: string;
@@ -64,7 +64,7 @@ export function createApp(ledger: DB | CtxProvider, config: AppConfig = readConf
   // Login required (no demo): every shop API needs a session. Login, health and the customer pay links stay open.
   if (provider instanceof AccountProvider && provider.requireLogin) {
     app.use("/api", (req, res, next) => {
-      if (accountOf(req) || req.path.startsWith("/auth/") || req.path === "/health") return next();
+      if (accountOf(req) || isDemo(req) || req.path.startsWith("/auth/") || req.path === "/health") return next();
       res.status(401).json({ error: "Pehle login karein.", login: { otp_mode: provider.accounts.otpMode } });
     });
   }
@@ -132,9 +132,17 @@ export function createApp(ledger: DB | CtxProvider, config: AppConfig = readConf
     }
   });
 
+  // "Demo" on the login screen: try the demo shop without an account.
+  app.post("/api/auth/demo", (req, res) => {
+    if (!accounts) return res.status(501).json({ error: "Login band hai." });
+    res.append("Set-Cookie", demoModeCookie(req, true));
+    res.json({ ok: true });
+  });
+
   app.post("/api/auth/logout", (req, res) => {
     accounts?.logout(readSessionToken(req));
     res.append("Set-Cookie", sessionCookie(req, "", 0));
+    res.append("Set-Cookie", demoModeCookie(req, false));
     res.json({ ok: true });
   });
 

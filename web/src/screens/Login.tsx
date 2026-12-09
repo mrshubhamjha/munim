@@ -42,6 +42,18 @@ export function Login({ account, refresh, standalone = false }: { account: { pho
     }
   };
 
+  const tryDemo = async () => {
+    setBusy(true); setError(null);
+    try {
+      await api.post("/api/auth/demo");
+      go({ name: "home" });
+      await refresh();
+    } catch (e) {
+      setError((e as Error).message);
+      setBusy(false);
+    }
+  };
+
   const verify = async (c = code) => {
     if (!sent) return;
     setBusy(true); setError(null);
@@ -58,7 +70,10 @@ export function Login({ account, refresh, standalone = false }: { account: { pho
   return (
     <>
       <header className="topbar">
-        {standalone ? <div><h1>Munim</h1><div className="shop">Aapka hisaab, aapki awaaz mein</div></div>
+        {standalone ? <>
+            <div><h1>Munim</h1><div className="shop">Aapka hisaab, aapki awaaz mein</div></div>
+            <button className="btn demo-btn" disabled={busy} onClick={tryDemo} aria-label="Demo dekhein">Demo →</button>
+          </>
           : <><button className="back-btn" onClick={() => go({ name: "home" })}>← Demo</button><h1>Apni dukaan</h1></>}
       </header>
       <main className="content">

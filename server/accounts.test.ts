@@ -190,8 +190,20 @@ describe("login over HTTP", () => {
     expect((await a("/api/command", { text: "Ramesh ne 120 ka saaman liya udhaar" })).status).toBe(401);
     expect((await a("/api/reset", {})).status).toBe(401);
     expect((await a("/api/health")).status).toBe(200);
-    expect(fs.existsSync(path.join(dir, "demos")) ? fs.readdirSync(path.join(dir, "demos")).filter((f) => f.endsWith(".db")) : []).toEqual([]);
+    expect(fs.readdirSync(path.join(dir, "demos")).filter((f) => f.endsWith(".db"))).toEqual([]);
     expect((await fetch(base + "/p/zzzzzz")).status).toBe(404); // reachable, just unknown
+
+    // "Demo" button: the demo shop opens without an account, until logout.
+    const d = browser(base);
+    expect((await d("/api/auth/demo", {})).status).toBe(200);
+    const demo = await d("/api/state");
+    expect(demo.status).toBe(200);
+    expect(demo.body).toMatchObject({ account: null, private_demo: true });
+    expect(demo.body.totals.customer_count).toBe(5);
+    await d("/api/auth/logout", {});
+    expect((await d("/api/state")).status).toBe(401);
+    await login(d, "9876543210"); // logging in from the demo opens the real shop
+    expect((await d("/api/state")).body.totals.customer_count).toBe(0);
 
     await login(a, "9820144321");
     const st = await a("/api/state");

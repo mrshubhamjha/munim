@@ -17,6 +17,8 @@ import { makeCtx, readCookie, type Ctx, type CtxProvider } from "./demos";
 import type { LlmParse } from "./flow";
 
 export const SESSION_COOKIE = "munim_session";
+/** Set by the "Demo" button on the login screen: use the demo shop without an account. */
+export const DEMO_MODE_COOKIE = "munim_mode";
 const DAY = 86_400_000;
 export const OTP_TTL_MS = 5 * 60_000;
 export const OTP_RESEND_MS = 30_000;
@@ -160,11 +162,16 @@ export class Accounts {
   close(): void { this.db.close(); }
 }
 
-interface AuthedRequest extends Request { account?: Account | null }
+interface AuthedRequest extends Request { account?: Account | null; demo?: boolean }
 
 /** The logged-in account for this request (set by AccountProvider.prepare), or null. */
 export function accountOf(req: Request): Account | null {
   return (req as AuthedRequest).account ?? null;
+}
+
+/** True when this request uses the demo shop (no account; demo allowed or chosen). */
+export function isDemo(req: Request): boolean {
+  return !!(req as AuthedRequest).demo;
 }
 
 /**
@@ -188,13 +195,15 @@ export class AccountProvider implements CtxProvider {
   prepare(req: Request, res: Response): void {
     const account = this.accounts.session(readSessionToken(req));
     (req as AuthedRequest).account = account;
-    if (!account && !this.requireLogin) this.fallback.prepare(req, res);
+    const demo = !account && (!this.requireLogin || readCookie(req.headers.cookie, DEMO_MODE_COOKIE) === "demo");
+    (req as AuthedRequest).demo = demo;
+    if (demo) this.fallback.prepare(req, res);
   }
 
   get(req: Request): Ctx {
     const account = accountOf(req);
     if (account) return this.shop(account);
-    if (this.requireLogin) throw new AuthError("Pehle login karein.", 401);
+    if (!isDemo(req)) throw new AuthError("Pehle login karein.", 401);
     return this.fallback.get(req);
   }
 
@@ -228,6 +237,11 @@ export class AccountProvider implements CtxProvider {
 
 export function readSessionToken(req: Request): string | null {
   return readCookie(req.headers.cookie, SESSION_COOKIE);
+}
+
+export function demoModeCookie(req: Request, on: boolean): string {
+  const secure = req.secure ? "; Secure" : "";
+  return `${DEMO_MODE_COOKIE}=${on ? "demo" : ""}; Path=/; Max-Age=${on ? 30 * 86_400 : 0}; HttpOnly; SameSite=Lax${secure}`;
 }
 
 export function sessionCookie(req: Request, token: string, maxAgeSec = SESSION_DAYS * 86_400): string {
