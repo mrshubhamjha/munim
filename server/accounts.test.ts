@@ -109,8 +109,8 @@ describe("login over HTTP", () => {
     fs.rmSync(dir, { recursive: true, force: true });
   });
 
-  async function start() {
-    provider = new AccountProvider(new Accounts(path.join(dir, "accounts.db")), new DemoPool(path.join(dir, "demos")), path.join(dir, "shops"));
+  async function start(requireLogin = false) {
+    provider = new AccountProvider(new Accounts(path.join(dir, "accounts.db")), new DemoPool(path.join(dir, "demos")), path.join(dir, "shops"), null, { requireLogin });
     const { app } = createApp(provider, { wisprKey: "", llmKey: "", llmModel: "x" });
     server = app.listen(0);
     await new Promise((r) => server!.once("listening", r));
@@ -177,6 +177,29 @@ describe("login over HTTP", () => {
     const back = browser(base);
     await login(back, "98201 44321");
     expect((await back("/api/state")).body.totals).toEqual(after.body.totals);
+  });
+
+  it("login required: no shop data, no demo cookie until logged in; pay links stay open", async () => {
+    const base = await start(true);
+    const a = browser(base);
+    for (const url of ["/api/state", "/api/customers", "/api/activity"]) {
+      const r = await a(url);
+      expect(r.status).toBe(401);
+      expect(r.body.login).toEqual({ otp_mode: "test" });
+    }
+    expect((await a("/api/command", { text: "Ramesh ne 120 ka saaman liya udhaar" })).status).toBe(401);
+    expect((await a("/api/reset", {})).status).toBe(401);
+    expect((await a("/api/health")).status).toBe(200);
+    expect(fs.existsSync(path.join(dir, "demos")) ? fs.readdirSync(path.join(dir, "demos")).filter((f) => f.endsWith(".db")) : []).toEqual([]);
+    expect((await fetch(base + "/p/zzzzzz")).status).toBe(404); // reachable, just unknown
+
+    await login(a, "9820144321");
+    const st = await a("/api/state");
+    expect(st.status).toBe(200);
+    expect(st.body.account).toEqual({ phone: "9820144321" });
+    expect(st.body.totals.customer_count).toBe(0);
+    await a("/api/auth/logout", {});
+    expect((await a("/api/state")).status).toBe(401);
   });
 
   it("wrong code is refused and sets no session", async () => {

@@ -139,7 +139,7 @@ export function Settings({ state, refresh }: { state: AppState; refresh: () => P
   const logout = async () => {
     if (!confirm("Logout karein? Aapka khata safe rahega, dobara login karke wapas milega.")) return;
     await api.post("/api/auth/logout");
-    await refresh();
+    await refresh(); // shows the login screen
     go({ name: "home" });
   };
 

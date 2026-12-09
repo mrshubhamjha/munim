@@ -61,6 +61,13 @@ export function createApp(ledger: DB | CtxProvider, config: AppConfig = readConf
   app.use(express.json({ limit: "1mb" }));
   // Per-visitor demos: give a new visitor their cookie on the first request (the page itself).
   app.use((req, res, next) => { provider.prepare(req, res); next(); });
+  // Login required (no demo): every shop API needs a session. Login, health and the customer pay links stay open.
+  if (provider instanceof AccountProvider && provider.requireLogin) {
+    app.use("/api", (req, res, next) => {
+      if (accountOf(req) || req.path.startsWith("/auth/") || req.path === "/health") return next();
+      res.status(401).json({ error: "Pehle login karein.", login: { otp_mode: provider.accounts.otpMode } });
+    });
+  }
   // Public address for pay-page links in WhatsApp messages (behind Railway's proxy: https).
   const originOf = (req: express.Request) => `${req.protocol}://${req.get("host")}`;
   const shorten = opts.payLinks ? (upi: string) => opts.payLinks!.shorten(upi) : null;

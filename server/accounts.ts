@@ -173,8 +173,13 @@ export function accountOf(req: Request): Account | null {
  */
 export class AccountProvider implements CtxProvider {
   private open = new Map<string, Ctx>();
+  /** True: no demo; every shop request needs a logged-in account. */
+  readonly requireLogin: boolean;
+  private maxOpen: number;
 
-  constructor(readonly accounts: Accounts, private fallback: CtxProvider, private shopsDir: string, private llm: LlmParse | null = null, private maxOpen = 200) {
+  constructor(readonly accounts: Accounts, private fallback: CtxProvider, private shopsDir: string, private llm: LlmParse | null = null, opts: { requireLogin?: boolean; maxOpen?: number } = {}) {
+    this.requireLogin = opts.requireLogin ?? true;
+    this.maxOpen = opts.maxOpen ?? 200;
     fs.mkdirSync(shopsDir, { recursive: true });
   }
 
@@ -183,12 +188,14 @@ export class AccountProvider implements CtxProvider {
   prepare(req: Request, res: Response): void {
     const account = this.accounts.session(readSessionToken(req));
     (req as AuthedRequest).account = account;
-    if (!account) this.fallback.prepare(req, res);
+    if (!account && !this.requireLogin) this.fallback.prepare(req, res);
   }
 
   get(req: Request): Ctx {
     const account = accountOf(req);
-    return account ? this.shop(account) : this.fallback.get(req);
+    if (account) return this.shop(account);
+    if (this.requireLogin) throw new AuthError("Pehle login karein.", 401);
+    return this.fallback.get(req);
   }
 
   /** Open (or create, empty) an account's ledger. */

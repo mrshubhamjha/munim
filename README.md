@@ -70,6 +70,7 @@ No `.env` file or keys are needed. On first start, Munim seeds a demo shop, **Sh
 | `LLM_VISION_MODEL` | Claude model that reads photos of a paper khata (Import), when no Gemini key | `claude-opus-5-5` |
 | `RATE_LIMIT_PER_MINUTE` | Wispr/LLM requests per minute per IP | `20` |
 | `RATE_LIMIT_PER_DAY` | Wispr/LLM requests per day in total | `1000` |
+| `ALLOW_DEMO` | `1` lets visitors use the demo shop without logging in | Login required: the app opens on the login screen (mobile + OTP), and each account gets its own empty khata in `data/shops/` |
 | `DEMO_MODE` | `per_visitor` gives every visitor a private copy of the demo shop (a cookie picks `data/demos/<id>.db`; unused copies are deleted after 7 days). The live link uses this so judges don't see each other's entries | One shared ledger in `data/munim.db` |
 | `PORT` | HTTP port (hosting platforms set this) | `3000` |
 | `DB_PATH` | Where the SQLite file lives | `data/munim.db` |

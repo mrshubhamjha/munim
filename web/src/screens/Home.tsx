@@ -13,7 +13,9 @@ type SummaryStep = { type: "summary"; reply: string; summary: DaySummary };
 export function Home({ state, refresh }: { state: AppState; refresh: () => Promise<void> }) {
   const [today, setToday] = useState<Entry[]>([]);
   const load = useCallback(async () => {
-    setToday(await api.get<Entry[]>(`/api/activity?since=${encodeURIComponent(localMidnightIso())}`));
+    try {
+      setToday(await api.get<Entry[]>(`/api/activity?since=${encodeURIComponent(localMidnightIso())}`));
+    } catch { /* logged out or offline: the app shell handles it */ }
   }, []);
   useEffect(() => { load(); }, [load, state]);
 

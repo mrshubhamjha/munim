@@ -40,14 +40,17 @@ export function App() {
   const [route, setRoute] = useState<Route>(parseHash);
   const [state, setState] = useState<AppState | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [needLogin, setNeedLogin] = useState(false);
 
   const refresh = useCallback(async () => {
     try {
       const st = await api.get<AppState>("/api/state");
       setServerTts(!!st.keys.tts);
       setState(st);
+      setNeedLogin(false);
       setError(null);
     } catch (e) {
+      if ((e as { status?: number }).status === 401) { setNeedLogin(true); setState(null); setError(null); return; }
       setError((e as Error).message);
     }
   }, []);
@@ -80,6 +83,9 @@ export function App() {
   // The customer-facing pay page needs nothing from the shop.
   if (/^#\/pay(\?|$)/.test(location.hash)) return <Pay />;
 
+  // No demo: until the shop owner logs in, only the login screen is shown.
+  if (needLogin) return <div className="app page"><Login account={null} refresh={refresh} standalone /></div>;
+
   if (!state) {
     return <div className="app"><div className="empty">{error ? `Server se connect nahi hua: ${error}` : "Khul raha hai…"}</div></div>;
   }
@@ -92,7 +98,7 @@ export function App() {
       {route.name === "payments" && <Payments refresh={refresh} state={state} />}
       {route.name === "settings" && <Settings state={state} refresh={refresh} />}
       {route.name === "import" && <ImportExport refresh={refresh} photo={!!state.keys.photo} />}
-      {route.name === "login" && <Login state={state} refresh={refresh} />}
+      {route.name === "login" && <Login account={state.account ?? null} refresh={refresh} />}
       <Nav route={route} />
     </div>
   );

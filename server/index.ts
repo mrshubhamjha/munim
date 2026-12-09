@@ -31,7 +31,9 @@ const dataDir = path.dirname(DB_PATH);
 const otpSender = senderFromEnv();
 const accounts = new Accounts(path.join(dataDir, "accounts.db"), otpSender);
 setInterval(() => accounts.cleanup(), 3_600_000).unref();
-const provider = new AccountProvider(accounts, pool ?? sharedProvider(openDb(), llm), path.join(dataDir, "shops"), llm);
+// Login is required unless ALLOW_DEMO=1 (then visitors who don't log in get the demo shop).
+const allowDemo = (process.env.ALLOW_DEMO || "").trim() === "1";
+const provider = new AccountProvider(accounts, pool ?? sharedProvider(openDb(), llm), path.join(dataDir, "shops"), llm, { requireLogin: !allowDemo });
 const { app } = createApp(provider, config, llm, { photo, payLinks });
 const port = Number(process.env.PORT) || 3000;
 
@@ -41,6 +43,6 @@ app.listen(port, () => {
   console.log(`  speech:   ${config.wisprKey ? "Wispr Flow" : "Browser (Wispr key not set)"}`);
   console.log(`  voice:    ${config.sarvamKey ? `Sarvam ${config.sarvamModel}` : "Browser voice (Sarvam key not set)"}`);
   console.log(`  parser:   rules${config.llmKey ? ` + LLM (${config.llmModel})` : " only (LLM key not set)"}`);
-  console.log(`  login:    mobile + OTP (${otpSender.mode === "sms" ? "SMS via MSG91" : "TEST MODE: code shown on screen, set OTP_PROVIDER=msg91 for real SMS"})`);
+  console.log(`  login:    ${allowDemo ? "optional (demo without login)" : "required"}, mobile + OTP (${otpSender.mode === "sms" ? "SMS via MSG91" : "TEST MODE: code shown on screen, set OTP_PROVIDER=msg91 for real SMS"})`);
   console.log(`  import:   PDF, Excel, CSV, Tally XML, contacts${photo ? ` + khata photos (${visionModel})` : " (khata photos need GEMINI_API_KEY or LLM_API_KEY)"}`);
 });

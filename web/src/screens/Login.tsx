@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import { api, type AppState } from "../api";
+import { api } from "../api";
 import { go } from "../App";
 
 type OtpReply = { ok: true; phone: string; mode: "test" | "sms"; dev_code?: string };
 
 /** Shop login: mobile number, then the 6-digit code. */
-export function Login({ state, refresh }: { state: AppState; refresh: () => Promise<void> }) {
+export function Login({ account, refresh, standalone = false }: { account: { phone: string } | null; refresh: () => Promise<void>; standalone?: boolean }) {
   const [phone, setPhone] = useState("");
   const [sent, setSent] = useState<OtpReply | null>(null);
   const [code, setCode] = useState("");
@@ -20,11 +20,11 @@ export function Login({ state, refresh }: { state: AppState; refresh: () => Prom
     return () => clearTimeout(t);
   }, [wait]);
 
-  if (state.account) {
+  if (account) {
     return (
       <>
         <header className="topbar"><button className="back-btn" onClick={() => go({ name: "home" })}>← Home</button><h1>Login</h1></header>
-        <main className="content"><div className="notice" role="status">Aap {state.account.phone} se login hain.</div></main>
+        <main className="content"><div className="notice" role="status">Aap {account.phone} se login hain.</div></main>
       </>
     );
   }
@@ -47,8 +47,8 @@ export function Login({ state, refresh }: { state: AppState; refresh: () => Prom
     setBusy(true); setError(null);
     try {
       const r = await api.post<{ ok: true; new_shop: boolean }>("/api/auth/verify", { phone: sent.phone, code: c });
-      await refresh();
       go({ name: r.new_shop ? "settings" : "home" });
+      await refresh();
     } catch (e) {
       setError((e as Error).message);
       setBusy(false);
@@ -57,9 +57,12 @@ export function Login({ state, refresh }: { state: AppState; refresh: () => Prom
 
   return (
     <>
-      <header className="topbar"><button className="back-btn" onClick={() => go({ name: "home" })}>← Demo</button><h1>Apni dukaan</h1></header>
+      <header className="topbar">
+        {standalone ? <div><h1>Munim</h1><div className="shop">Aapka hisaab, aapki awaaz mein</div></div>
+          : <><button className="back-btn" onClick={() => go({ name: "home" })}>← Demo</button><h1>Apni dukaan</h1></>}
+      </header>
       <main className="content">
-        <p className="muted">Mobile number se login karein. Aapka khata sirf aapko dikhega, aur har phone par wahi rahega.</p>
+        <p className="muted">Mobile number se login karein. Naya number ho to nayi dukaan ban jaayegi. Aapka khata sirf aapko dikhega, aur har phone par wahi rahega.</p>
         {!sent ? (
           <form className="field" onSubmit={(e) => { e.preventDefault(); void send(); }}>
             <label htmlFor="phone">Mobile number</label>
@@ -86,7 +89,7 @@ export function Login({ state, refresh }: { state: AppState; refresh: () => Prom
           </form>
         )}
         {error && <div className="notice" role="alert">{error}</div>}
-        <p className="small muted">Login nahi karna? Demo dukaan mein sab kuch try kar sakte hain.</p>
+        {!standalone && <p className="small muted">Login nahi karna? Demo dukaan mein sab kuch try kar sakte hain.</p>}
       </main>
     </>
   );
