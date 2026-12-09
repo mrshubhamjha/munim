@@ -10,7 +10,7 @@ import { localMidnightIso, rupees } from "../format";
 import { go } from "../App";
 import { SummaryStats, type DaySummary } from "./SummaryCard";
 import QRCode from "qrcode";
-import { FLOW_ENGINE, FLOW_SEND_DELAY_MS, getFlowAutoSend, isBulkInsert, markFlowSeen, setFlowMode, useFlowForMic, flowSeen } from "../flowapp";
+import { FLOW_ENGINE, FLOW_SEND_DELAY_MS, getFlowAutoSend, isBulkInsert, markFlowSeen, setFlowMode, useFlowForMic } from "../flowapp";
 
 /* Server step types (see server/flow.ts) */
 interface Option { label: string; value: string; sub?: string }
@@ -378,15 +378,6 @@ export function VoicePanel({ lang, engine, onChanged, wisprBridge = false }: { l
   const wisprCallRef = useRef<(a: "start" | "stop") => Promise<boolean>>(async () => true);
   const typedNow = useRef("");
   const wisprCall = async (action: "start" | "stop") => {
-    if (!wisprBridge) {
-      // Live site: the browser opens Wispr Flow's own link (Chrome asks once: tick "Always allow").
-      // Opening the link takes the focus off the box, and Wispr types only into a selected box: select it again.
-      const refocus = () => { const el = typeBox.current; if (el && document.activeElement !== el) el.focus({ preventScroll: true }); };
-      refocus();
-      window.location.href = action === "start" ? "wispr-flow://start-hands-free" : "wispr-flow://stop-hands-free";
-      for (const ms of [60, 250, 600, 1200]) window.setTimeout(refocus, ms);
-      return true;
-    }
     try { await api.post(`/api/wispr/${action}`); return true; }
     catch (e) { setNotice((e as Error).message); return false; }
   };
@@ -421,8 +412,9 @@ export function VoicePanel({ lang, engine, onChanged, wisprBridge = false }: { l
     }, 100);
   });
   const hfCancel = useRef({ v: false });
-  const desktop = typeof window !== "undefined" && !("ontouchstart" in window) && /Mac|Win/.test(navigator.platform || navigator.userAgent);
-  const wisprHandsFree = wisprBridge || (desktop && flowSeen());
+  // Wispr hands-free needs Munim running on this Mac (the server opens Wispr's links in the background);
+  // from a browser, Chrome loses the text box after opening an app link, so Wispr can't type into it.
+  const wisprHandsFree = wisprBridge;
   const startWisprHandsFree = useCallback(async () => {
     if (hfOn.current) return;
     hfOn.current = true; hfWispr.current = true; hfCancel.current = { v: false };
@@ -672,7 +664,7 @@ export function VoicePanel({ lang, engine, onChanged, wisprBridge = false }: { l
           <div className="composer-tools">
             <span className="composer-hint">{handsFree
               ? wisprHandsFree
-                ? <><b>Hands-free + Wispr Flow:</b> bas boliye. Rukte hi Wispr likh dega aur Munim bhej dega. Band karne ke liye boliye: “hands free off”.{!wisprBridge && <> Pehli baar Chrome poochega “Open Wispr Flow?”: <b>Always allow</b> tick karke Open dabaiye.</>}</>
+                ? <><b>Hands-free + Wispr Flow:</b> bas boliye. Rukte hi Wispr likh dega aur Munim bhej dega. Band karne ke liye boliye: “hands free off”.</>
                 : <><b>Hands-free chalu:</b> koi button nahi. “Munim” bolkar apni baat boliye.</>
               : <><b>Wispr Flow</b> se boliye: box mein click karke <kbd>fn</kbd> dabaaiye, apne aap bhej denge.</>}</span>
             {hasBrowserSpeech && (
