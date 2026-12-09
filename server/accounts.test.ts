@@ -195,6 +195,10 @@ describe("login over HTTP", () => {
 
     // "Demo" button: the demo shop opens without an account, until logout.
     const d = browser(base);
+    const on = await fetch(base + "/api/auth/demo", { method: "POST" });
+    expect(on.headers.getSetCookie().join()).not.toMatch(/Max-Age/); // ends with the browser session
+    // The old 30-day demo cookie no longer skips the login page.
+    expect((await fetch(base + "/api/state", { headers: { cookie: "munim_mode=demo" } })).status).toBe(401);
     expect((await d("/api/auth/demo", {})).status).toBe(200);
     const demo = await d("/api/state");
     expect(demo.status).toBe(200);

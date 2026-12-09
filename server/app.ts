@@ -45,7 +45,7 @@ export function readConfig(env = process.env): AppConfig {
  * `ledger` is one database shared by everyone, or a provider that picks a
  * ledger per request (a separate demo per visitor on the public link).
  */
-export function createApp(ledger: DB | CtxProvider, config: AppConfig = readConfig(), llm: LlmParse | null = null, opts: { photo?: PhotoReader | null; payLinks?: PayLinks | null } = {}) {
+export function createApp(ledger: DB | CtxProvider, config: AppConfig = readConfig(), llm: LlmParse | null = null, opts: { photo?: PhotoReader | null; photoEngine?: string | null; payLinks?: PayLinks | null } = {}) {
   const provider: CtxProvider = "get" in ledger && "prepare" in ledger ? ledger : sharedProvider(ledger as DB, llm);
   const sttLimit = new RateLimiter(config.perMinute ?? 20, config.perDay ?? 1000);
   const llmLimit = new RateLimiter(config.perMinute ?? 20, config.perDay ?? 1000);
@@ -159,6 +159,7 @@ export function createApp(ledger: DB | CtxProvider, config: AppConfig = readConf
       shop: store.shop(),
       totals: store.totals(),
       keys: { wispr: !!config.wisprKey, llm: !!config.llmKey, tts: !!config.sarvamKey, photo: !!opts.photo },
+      photo_engine: opts.photo ? opts.photoEngine ?? null : null,
       private_demo: provider.mode === "per_visitor" && !accountOf(req),
       account: accountOf(req) ? { phone: accountOf(req)!.phone } : null,
       login: accounts ? { otp_mode: accounts.otpMode } : null,

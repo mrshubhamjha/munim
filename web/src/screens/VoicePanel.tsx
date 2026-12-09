@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent, type FormEvent } from "react";
+import { ICONS, Icon } from "../appearance";
 import { api } from "../api";
 import { getRecognitionCtor, listenOnceBrowser, speak, startBrowserRecognition, startLevelMeter, stopSpeaking, type BrowserSession, type Lang, type LevelMeter } from "../voice";
 import { isStopPhrase, stripWakeWord } from "../handsfree";
@@ -42,6 +43,8 @@ export function VoicePanel({ lang, engine, onChanged }: { lang: Lang; engine: En
   const [heard, setHeard] = useState<string>("");
   const [undoLeft, setUndoLeft] = useState(0);
   const [typing, setTyping] = useState(false);
+  /** The "correct what I heard" box when Munim didn't understand (kept apart from the main box). */
+  const [fixText, setFixText] = useState("");
   const [typed, setTyped] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
   const [sentTo, setSentTo] = useState<number[]>([]);
@@ -90,7 +93,7 @@ export function VoicePanel({ lang, engine, onChanged }: { lang: Lang; engine: En
         // Best effort: may be blocked as a popup; the card also shows a button.
         window.open(s.wa_link, "_blank", "noopener");
       }
-      if (s.type === "unknown") setTyped(s.transcript);
+      if (s.type === "unknown") setFixText(s.transcript);
       return spoken;
     },
     [lang, onChanged],
@@ -491,10 +494,10 @@ export function VoicePanel({ lang, engine, onChanged }: { lang: Lang; engine: En
             )}
 
             {step.type === "unknown" && (
-              <form className="fix-form" onSubmit={submitTyped}>
+              <form className="fix-form" onSubmit={(e) => { e.preventDefault(); sendText(fixText); }}>
                 <label htmlFor="fix" className="small muted">Yeh suna — sahi karke bhejein:</label>
                 <div className="row">
-                  <input id="fix" className="input" value={typed} onChange={(e) => setTyped(e.target.value)} />
+                  <input id="fix" className="input" value={fixText} onChange={(e) => setFixText(e.target.value)} />
                   <button className="btn primary" type="submit">Bhejein</button>
                 </div>
               </form>
@@ -515,56 +518,52 @@ export function VoicePanel({ lang, engine, onChanged }: { lang: Lang; engine: En
           </div>
         )}
 
-        {typing || noVoiceAtAll ? (
-          <form className="type-form" onSubmit={submitTyped}>
-            {noVoiceAtAll && <div className="small muted">Is browser mein speech recognition nahi hai (Chrome use karein). Yahan likhiye:</div>}
-            <div className="row">
-              <input ref={typeBox} className="input" value={typed} onChange={(e) => onTyped(e.target.value)} placeholder={flowMic ? "fn dabaa ke boliye (Wispr Flow)" : "Ramesh ne 120 udhaar liya"} aria-label="Type a command" autoFocus={flowMic} />
-              <button className="btn primary" type="submit" disabled={busy}>Bhejein</button>
-            </div>
-            <div className="small muted flow-hint">Wispr Flow app? Box mein click karke <b>fn</b> dabaa kar boliye. Apne aap bhej denge.</div>
-            {!noVoiceAtAll && (
-              <div className="row">
-                <button type="button" className="link-btn" onClick={() => setTyping(false)}>🎙️ Wapas mic</button>
-                {flowMic && <button type="button" className="link-btn" onClick={() => { setFlowMode("off"); setFlowMic(false); setTyping(false); setNotice(null); }}>Wispr Flow band, mic se bolein</button>}
-              </div>
-            )}
-          </form>
-        ) : (
-          <div className="mic-row">
-            <button
-              className={`mic ${listening ? "on" : ""} ${busy ? "busy" : ""}`}
-              onPointerDown={onDown}
-              onPointerUp={onUp}
-              onPointerLeave={(e) => { if (listening && !toggleMode.current && e.buttons) stop(); }}
-              onContextMenu={(e) => e.preventDefault()}
-              aria-label={listening ? "Sun raha hai, chhodiye" : "Dabaakar boliye"}
-              aria-pressed={listening}
-              disabled={busy && !listening}
-              style={{ ["--level" as string]: String(level) }}
-            >
-              <span className="mic-ring" aria-hidden />
-              <span className="mic-icon" aria-hidden>{busy ? "…" : "🎙️"}</span>
-            </button>
-            <div className="mic-help">
-              <div className="mic-label">
-                {handsFree
-                  ? (busy ? "Samajh raha hoon…" : listening ? "Hands-free: “Munim, …” boliye" : "Bol raha hoon…")
-                  : listening ? (toggleMode.current ? "Sun raha hoon… rokne ke liye tap" : "Sun raha hoon… chhodiye") : busy ? "Samajh raha hoon…" : flowMic ? "Tap karein, phir fn dabaa ke boliye (Wispr Flow)" : "Dabaa ke rakhiye aur boliye"}
-              </div>
+        {/* Wispr Flow first: a text box that Flow types into (fn on a computer, the Flow keyboard on a phone).
+            The phone's own mic and hands-free stay below as the fallback. */}
+        <form className="composer" onSubmit={submitTyped}>
+          <div className={`composer-box ${listening ? "listening" : ""}`}>
+            <input ref={typeBox} className="composer-input" value={typed} onChange={(e) => onTyped(e.target.value)}
+              placeholder={listening ? "Sun raha hoon…" : "Wispr Flow se boliye…"} aria-label="Bolkar ya likhkar bhejiye" autoFocus={typing || flowMic} />
+            <button className="composer-send" type="submit" disabled={busy || !typed.trim()} aria-label="Bhejein">Bhejein <span aria-hidden>→</span></button>
+          </div>
+          {(listening || busy || handsFree) && (
+            <div className="composer-status">
+              <span>{handsFree
+                ? (busy ? "Samajh raha hoon…" : listening ? "Hands-free: “Munim, …” boliye" : "Bol raha hoon…")
+                : listening ? (toggleMode.current ? "Sun raha hoon… rokne ke liye tap" : "Sun raha hoon… chhodiye") : "Samajh raha hoon…"}</span>
               <div className="meter" aria-hidden><div className="meter-fill" style={{ width: `${Math.round(level * 100)}%` }} /></div>
               {listening && lowVolume && <div className="low-vol">Phone paas laake boliye</div>}
-              <div className="row">
-                {hasBrowserSpeech && (
-                  <button type="button" className={`hf-btn ${handsFree ? "on" : ""}`} aria-pressed={handsFree} onClick={() => (handsFree ? stopHandsFree() : startHandsFree())}>
-                    🎧 Hands-free {handsFree ? "ON" : "OFF"}
-                  </button>
-                )}
-                {!handsFree && <button type="button" className="link-btn" onClick={() => setTyping(true)}>⌨️ Type karein</button>}
-              </div>
             </div>
+          )}
+          <div className="composer-tools">
+            <span className="composer-hint"><b>Wispr Flow</b> se boliye: box mein click karke <kbd>fn</kbd> dabaaiye, apne aap bhej denge.</span>
+            {hasBrowserSpeech && (
+              <>
+                <button type="button" className={`hf-btn ${handsFree ? "on" : ""}`} aria-pressed={handsFree} onClick={() => (handsFree ? stopHandsFree() : startHandsFree())}>
+                  Hands-free {handsFree ? "ON" : "OFF"}
+                </button>
+                <button
+                  type="button"
+                  className={`mic mic-small ${listening ? "on" : ""} ${busy ? "busy" : ""}`}
+                  onPointerDown={onDown}
+                  onPointerUp={onUp}
+                  onPointerLeave={(e) => { if (listening && !toggleMode.current && e.buttons) stop(); }}
+                  onContextMenu={(e) => e.preventDefault()}
+                  aria-label={listening ? "Sun raha hai, chhodiye" : "Phone ka mic: dabaakar boliye"}
+                  title="Phone ka mic (Wispr Flow na ho to)"
+                  aria-pressed={listening}
+                  disabled={busy && !listening}
+                  style={{ ["--level" as string]: String(level) }}
+                >
+                  <span className="mic-ring" aria-hidden />
+                  <span className="mic-icon" aria-hidden>{busy ? "…" : <Icon d={ICONS.mic} size={20} />}</span>
+                </button>
+              </>
+            )}
           </div>
-        )}
+          {noVoiceAtAll && <div className="small muted">Is browser mein speech recognition nahi hai. Wispr Flow se boliye ya likhiye.</div>}
+          {flowMic && <button type="button" className="quiet-link" onClick={() => { setFlowMode("off"); setFlowMic(false); setTyping(false); setNotice(null); }}>Wispr Flow band karein</button>}
+        </form>
       </div>
     </section>
   );

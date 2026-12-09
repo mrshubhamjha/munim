@@ -9,6 +9,7 @@ import { ImportExport } from "./screens/ImportExport";
 import { Pay } from "./screens/Pay";
 import { Login } from "./screens/Login";
 import { setServerTts } from "./voice";
+import { ICONS, Icon } from "./appearance";
 import { isNative, startUpiSmsWatcher, watchListenRequests, LISTEN_EVENT } from "./native";
 
 export type Route =
@@ -84,11 +85,14 @@ export function App() {
   if (/^#\/pay(\?|$)/.test(location.hash)) return <Pay />;
 
   // No demo: until the shop owner logs in, only the login screen is shown.
-  if (needLogin) return <div className="app page"><Login account={null} refresh={refresh} standalone /></div>;
+  if (needLogin) return <Login account={null} refresh={refresh} standalone />;
 
   if (!state) {
     return <div className="app"><div className="empty">{error ? `Server se connect nahi hua: ${error}` : "Khul raha hai…"}</div></div>;
   }
+
+  // Login from the demo: a full page of its own (no tab bar).
+  if (route.name === "login") return <Login account={state.account ?? null} refresh={refresh} />;
 
   return (
     <div className={`app ${route.name === "home" ? "home" : "page"}`}>
@@ -98,7 +102,6 @@ export function App() {
       {route.name === "payments" && <Payments refresh={refresh} state={state} />}
       {route.name === "settings" && <Settings state={state} refresh={refresh} />}
       {route.name === "import" && <ImportExport refresh={refresh} photo={!!state.keys.photo} />}
-      {route.name === "login" && <Login account={state.account ?? null} refresh={refresh} />}
       <Nav route={route} />
     </div>
   );
@@ -106,16 +109,16 @@ export function App() {
 
 function Nav({ route }: { route: Route }) {
   const tabs: Array<{ r: Route; label: string; ico: string; match: Route["name"][] }> = [
-    { r: { name: "home" }, label: "Home", ico: "🎙️", match: ["home", "settings"] },
-    { r: { name: "customers" }, label: "Customers", ico: "👥", match: ["customers", "customer"] },
-    { r: { name: "payments" }, label: "Payments", ico: "₹", match: ["payments"] },
+    { r: { name: "home" }, label: "Home", ico: ICONS.mic, match: ["home", "settings", "import"] },
+    { r: { name: "customers" }, label: "Customers", ico: ICONS.users, match: ["customers", "customer"] },
+    { r: { name: "payments" }, label: "Payments", ico: ICONS.rupee, match: ["payments"] },
   ];
   return (
     <nav className="nav" aria-label="Main">
       <div className="nav-inner">
         {tabs.map((t) => (
           <button key={t.label} onClick={() => go(t.r)} aria-current={t.match.includes(route.name) ? "page" : undefined}>
-            <span className="ico" aria-hidden>{t.ico}</span>
+            <span className="ico" aria-hidden><Icon d={t.ico} size={22} /></span>
             {t.label}
           </button>
         ))}

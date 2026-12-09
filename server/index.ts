@@ -34,7 +34,8 @@ setInterval(() => accounts.cleanup(), 3_600_000).unref();
 // Login is required unless ALLOW_DEMO=1 (then visitors who don't log in get the demo shop).
 const allowDemo = (process.env.ALLOW_DEMO || "").trim() === "1";
 const provider = new AccountProvider(accounts, pool ?? sharedProvider(openDb(), llm), path.join(dataDir, "shops"), llm, { requireLogin: !allowDemo });
-const { app } = createApp(provider, config, llm, { photo, payLinks });
+const photoEngine = photo ? (geminiKey ? "Gemini" : "Claude") : null;
+const { app } = createApp(provider, config, llm, { photo, photoEngine, payLinks });
 const port = Number(process.env.PORT) || 3000;
 
 app.listen(port, () => {

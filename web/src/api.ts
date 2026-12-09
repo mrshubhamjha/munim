@@ -15,6 +15,8 @@ export interface AppState {
   shop: Shop;
   totals: { total_paise: number; customers_with_due: number; customer_count: number };
   keys: { wispr: boolean; llm: boolean; tts: boolean; photo?: boolean };
+  /** Who reads khata photos on Import: "Gemini" or "Claude" (null without a key). */
+  photo_engine?: string | null;
   /** True on the public link: this visitor has a private copy of the demo shop. */
   private_demo?: boolean;
   /** The logged-in shop owner, or null on the demo. */

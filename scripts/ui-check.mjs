@@ -70,7 +70,7 @@ async function startServer(port, env) {
   if (!(await portFree(port))) throw new Error(`port ${port} is busy (a leftover server?)`);
   const db = path.join(os.tmpdir(), `munim-ui-${port}-${Date.now()}.db`);
   // Empty values block the server's .env loader, so test runs never use real keys.
-  const noKeys = { WISPR_API_KEY: "", SARVAM_API_KEY: "", LLM_API_KEY: "", SARVAM_SPEAKER: "", DEMO_MODE: "", ALLOW_DEMO: "1" };
+  const noKeys = { WISPR_API_KEY: "", SARVAM_API_KEY: "", LLM_API_KEY: "", GEMINI_API_KEY: "", SARVAM_SPEAKER: "", DEMO_MODE: "", ALLOW_DEMO: "1" };
   const p = spawn(process.execPath, ["server/dist/index.js"], { env: { ...process.env, ...noKeys, PORT: String(port), DB_PATH: db, ...env }, stdio: "pipe" });
   children.add(p);
   p.on("exit", () => children.delete(p));
@@ -84,11 +84,10 @@ async function startServer(port, env) {
 const shot = (page, name, full = false) => page.screenshot({ path: path.join(OUT, `${name}.png`), fullPage: full });
 
 async function typeCommand(page, text) {
-  if (!(await page.locator(".type-form input").isVisible().catch(() => false))) {
-    await page.getByRole("button", { name: /Type karein/ }).click();
-  }
-  await page.locator(".type-form input").fill(text);
-  await page.locator(".type-form button[type=submit]").click();
+  // The box is always there (Wispr Flow types into it); type slowly so it isn't taken for a Flow dictation.
+  await page.locator(".composer-input").click();
+  await page.locator(".composer-input").pressSequentially(text, { delay: 5 });
+  await page.locator(".composer-send").click();
   await page.locator(".step-card .step-reply").waitFor();
   await page.waitForTimeout(250);
   return (await page.locator(".step-card .step-reply").innerText()).trim();
@@ -115,7 +114,7 @@ const phone = { viewport: { width: 412, height: 915 }, deviceScaleFactor: 2, isM
   await shot(page, "01-home");
   check("home shows total ₹1,770", (await page.locator(".total-card .amount").innerText()).includes("1,770"));
   check("no speech badge without a Wispr key (the Wispr Flow app types instead)", !(await page.getByText("Wispr key not set").count()));
-  check("voice badge says Browser (Sarvam key not set)", (await page.locator(".badge").nth(1).innerText()).includes("Awaaz: Browser (Sarvam key not set)"));
+  check("voice badge says Browser (Sarvam key not set)", (await page.locator(".badge", { hasText: "Awaaz" }).innerText()).includes("Awaaz: Browser (Sarvam key not set)"));
   check("example phrases shown on first use", await page.getByText("Sabko reminder bhejo").isVisible());
 
   let r = await typeCommand(page, "Ramesh ne 120 ka saaman liya, udhaar");
@@ -236,7 +235,7 @@ const phone = { viewport: { width: 412, height: 915 }, deviceScaleFactor: 2, isM
   check("same UTR ignored", true);
 
   await page.goto(`${base}/#/settings`);
-  await page.getByText("Speech engine").waitFor();
+  await page.getByText("Reply language", { exact: false }).first().waitFor();
   await shot(page, "13-settings");
   check("settings hides the speech engine without a Wispr key", !(await page.getByText("Speech engine").count()));
 
@@ -288,24 +287,20 @@ const phone = { viewport: { width: 412, height: 915 }, deviceScaleFactor: 2, isM
 
   // Wispr Flow's app dictates a whole sentence into the text box: Munim sends it by itself.
   await page.goto(`${base}/#/`);
-  if (!(await page.locator(".type-form input").isVisible().catch(() => false))) await page.getByRole("button", { name: /Type karein/ }).click();
-  await page.locator(".type-form input").fill("Pinky ne 30 udhaar liya");
+  await page.locator(".composer-input").fill("Pinky ne 30 udhaar liya");
   const flowSent = await page.getByText(/Pinky ke 30 rupaye udhaar likh diye/).first().waitFor({ timeout: 6000 }).then(() => true).catch(() => false);
   check("Wispr Flow app dictation is sent without pressing Bhejein", flowSent);
   check("entry says heard via Wispr Flow", await page.getByText("heard via Wispr Flow: “Pinky ne 30 udhaar liya”").first().isVisible().catch(() => false));
   await shot(page, "23-wispr-flow-app");
 
-  // Flow was seen on this device: the mic button now hands over to it (focused text box).
+  // Flow was seen on this device: the small mic button hands over to it (focuses the box for fn).
   await page.goto(`${base}/#/`);
   await page.reload();
-  const flowBtn = page.getByRole("button", { name: "Wapas mic" });
-  if (await flowBtn.isVisible().catch(() => false)) await flowBtn.click();
-  const flowLabel = await page.getByText("Tap karein, phir fn dabaa ke boliye (Wispr Flow)").isVisible().catch(() => false);
   await page.locator("button.mic").dispatchEvent("pointerdown");
-  const focused = await page.evaluate(() => document.activeElement?.getAttribute("aria-label"));
-  check("after Flow is seen, the mic opens a focused text box for fn", flowLabel && focused === "Type a command", `label ${flowLabel} · focus ${focused}`);
+  const focused = await page.evaluate(() => document.activeElement?.className);
+  check("after Flow is seen, the mic button focuses the Wispr Flow box", focused === "composer-input", `focus ${focused}`);
   await page.getByRole("button", { name: /Wispr Flow band/ }).click();
-  check("Flow hand-over can be switched off", await page.getByText("Dabaa ke rakhiye aur boliye").isVisible().catch(() => false));
+  check("Flow hand-over can be switched off", !(await page.getByRole("button", { name: /Wispr Flow band/ }).isVisible().catch(() => false)));
 
   check("no console/page errors", errors.length === 0, errors.slice(0, 3).join(" | "));
 
@@ -400,8 +395,8 @@ if (MIC_WAV) {
   });
   await page.goto("http://localhost:3102");
   await page.getByText("Kul udhaar baaki").waitFor();
-  check("badge says Wispr Flow with a key", (await page.locator(".badge").nth(0).innerText()).includes("Speech: Wispr Flow"));
-  check("voice badge says Sarvam AI with a key", (await page.locator(".badge").nth(1).innerText()).includes("Awaaz: Sarvam AI"));
+  check("badge says Wispr Flow with a key", (await page.locator(".badge", { hasText: "Speech" }).innerText()).includes("Speech: Wispr Flow"));
+  check("voice badge says Sarvam AI with a key", (await page.locator(".badge", { hasText: "Awaaz" }).innerText()).includes("Awaaz: Sarvam AI"));
   await shot(page, "16-home-wispr");
 
   const mic = page.locator("button.mic");

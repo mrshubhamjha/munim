@@ -19,6 +19,8 @@ import type { LlmParse } from "./flow";
 export const SESSION_COOKIE = "munim_session";
 /** Set by the "Demo" button on the login screen: use the demo shop without an account. */
 export const DEMO_MODE_COOKIE = "munim_mode";
+/** Value of the demo choice. Changed from the old 30-day "demo" so those browsers see the login page again. */
+const DEMO_ON = "demo-session";
 const DAY = 86_400_000;
 export const OTP_TTL_MS = 5 * 60_000;
 export const OTP_RESEND_MS = 30_000;
@@ -195,7 +197,7 @@ export class AccountProvider implements CtxProvider {
   prepare(req: Request, res: Response): void {
     const account = this.accounts.session(readSessionToken(req));
     (req as AuthedRequest).account = account;
-    const demo = !account && (!this.requireLogin || readCookie(req.headers.cookie, DEMO_MODE_COOKIE) === "demo");
+    const demo = !account && (!this.requireLogin || readCookie(req.headers.cookie, DEMO_MODE_COOKIE) === DEMO_ON);
     (req as AuthedRequest).demo = demo;
     if (demo) this.fallback.prepare(req, res);
   }
@@ -241,7 +243,8 @@ export function readSessionToken(req: Request): string | null {
 
 export function demoModeCookie(req: Request, on: boolean): string {
   const secure = req.secure ? "; Secure" : "";
-  return `${DEMO_MODE_COOKIE}=${on ? "demo" : ""}; Path=/; Max-Age=${on ? 30 * 86_400 : 0}; HttpOnly; SameSite=Lax${secure}`;
+  // No Max-Age when on: the demo lasts until the browser is closed, then the login page shows again.
+  return `${DEMO_MODE_COOKIE}=${on ? DEMO_ON : ""}; Path=/;${on ? "" : " Max-Age=0;"} HttpOnly; SameSite=Lax${secure}`;
 }
 
 export function sessionCookie(req: Request, token: string, maxAgeSec = SESSION_DAYS * 86_400): string {
