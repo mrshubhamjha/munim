@@ -52,7 +52,7 @@ export interface Option {
 export type Step =
   | { type: "saved"; reply: string; entry: EntryRow; customer: Customer; created_customer: boolean }
   | { type: "answer"; reply: string; customer?: Customer; total_paise?: number; people?: number }
-  | { type: "reminder"; reply: string; customer: Customer; wa_link: string; upi_link: string; message: string }
+  | { type: "reminder"; reply: string; customer: Customer; wa_link: string; upi_link: string; message: string; from_bill?: boolean }
   | { type: "bulk_reminder"; reply: string; items: BulkItem[]; missing: { id: number; name: string; balance_paise: number }[]; min_amount: number | null }
   | { type: "summary"; reply: string; summary: DaySummary }
   | { type: "bill"; reply: string; bill: Bill; customer_name: string | null; options: Option[]; draft: Draft }
@@ -364,6 +364,16 @@ export class Flow {
     return { type: "bill", reply, bill, customer_name: draft.customer_name, options, draft };
   }
 
+  /** "WhatsApp bill" / "bill bhejo": open WhatsApp with the bill (and its pay link) for this customer. */
+  private billWhatsapp(draft: Draft): Step {
+    const l = this.lang();
+    const bill = draft.bill;
+    const c = draft.customer_id ? this.store.customer(draft.customer_id) : undefined;
+    if (!bill || !c) return { type: "info", reply: l === "en" ? "Whose bill is it? Make the bill with the customer's name, then send it." : "Bill kiske naam par hai? Naam ke saath bill banaiye, phir bhejiye." };
+    if (!c.phone || !bill.wa_link) return { type: "info", reply: l === "en" ? `${c.name} has no number yet. Say "${c.name} ka number 98…", then send the bill.` : `${c.name} ka number nahi hai. "${c.name} ka number 98… hai" boliye, phir bill bhejiye.` };
+    return { type: "reminder", reply: l === "en" ? `Sending the bill to ${c.name} on WhatsApp.` : `${c.name} ko bill WhatsApp par bhej rahe hain.`, customer: c, wa_link: bill.wa_link, upi_link: bill.upi_link, message: bill.message, from_bill: true };
+  }
+
   /** "Paise mil gaye": the bill was paid at the counter, so it's a sale (not udhaar). */
   private billPaidCash(draft: Draft): Step {
     const bill = draft.bill;
@@ -576,6 +586,8 @@ export class Flow {
         return this.repeat(draft);
       }
       case "bill": {
+        const wa = ["whatsapp", "watsapp", "whatsap", "watsap", "vatsap", "bhejo", "bhej", "bhejiye", "bhejdo", "send", "share", "message"].map(key);
+        if (keys.some((k) => wa.includes(k))) return this.billWhatsapp(draft);
         const credit = ["udhaar", "udhar", "likh", "likho", "likhdo", "credit", "khata", "khate", "baad"].map(key);
         const paid = ["paid", "mil", "mile", "mila", "jama", "cash", "scan", "diye", "de", "done", "milale"].map(key);
         if (keys.some((k) => credit.includes(k))) return this.billCredit(draft);

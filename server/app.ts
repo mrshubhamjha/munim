@@ -242,7 +242,9 @@ export function createApp(ledger: DB | CtxProvider, config: AppConfig = readConf
 
   /** Bills get a Razorpay link (QR + WhatsApp); udhaar / "paise mil gaye" choices update it. */
   async function withRazorpay(req: express.Request, body: { choice?: unknown; draft?: { bill?: { pay_link_id?: string | null } | null } | null }, step: Awaited<ReturnType<ReturnType<typeof provider.get>["flow"]["handle"]>>) {
-    if (step.type === "reminder" || step.type === "bulk_reminder") return withDueLinks(req, step as unknown as { type: string });
+    // A bill sent on WhatsApp keeps the bill's own pay link; other reminders get a link for what's owed.
+    if ((step.type === "reminder" && !step.from_bill) || step.type === "bulk_reminder") return withDueLinks(req, step as unknown as { type: string });
+    if (step.type === "reminder") return;
     const prevLink = body.draft?.bill?.pay_link_id ?? null;
     if (prevLink && body.choice === "credit" && step.type === "saved") rzp!.markCredited(prevLink, shopKey(req), step.customer.id);
     if (prevLink && body.choice === "paid") void rzp!.cancel(prevLink);

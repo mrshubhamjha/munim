@@ -412,3 +412,27 @@ describe("voice bill: spoken totals", () => {
     expect((await say("Ramesh ko adha kilo kanda 30 rupaye dil banao")).type).toBe("bill");
   });
 });
+
+describe("bill: send on WhatsApp by voice", () => {
+  it("'WhatsApp bill' opens WhatsApp with the bill instead of repeating it", async () => {
+    const db = openDb(":memory:");
+    const store = new Store(db);
+    const flow = new Flow(store, null);
+    const bill = await flow.handle({ text: "Ramesh ko adha kilo kanda 30 rupaye, ek kilo tamatar 50 rupaye, bill banao" } as never);
+    expect(bill.type).toBe("bill");
+    for (const said of ["WhatsApp bill", "bill bhejo", "send kar do"]) {
+      const r = await flow.handle({ text: said, draft: (bill as { draft: unknown }).draft } as never);
+      expect(r.type).toBe("reminder");
+      expect(r.reply).toBe("Ramesh ko bill WhatsApp par bhej rahe hain.");
+      expect((r as { wa_link: string }).wa_link).toMatch(/^https:\/\/wa\.me\/919800000001\?text=/);
+      expect(decodeURIComponent((r as { wa_link: string }).wa_link)).toContain("Kanda");
+    }
+  });
+  it("asks for the number when the customer has none", async () => {
+    const db = openDb(":memory:");
+    const flow = new Flow(new Store(db), null);
+    const bill = await flow.handle({ text: "Pinky ko 2 packet maggi 28 rupaye, bill banao" } as never);
+    const r = await flow.handle({ text: "WhatsApp bill", draft: (bill as { draft: unknown }).draft } as never);
+    expect(r.reply).toMatch(/Pinky ka number nahi hai/);
+  });
+});

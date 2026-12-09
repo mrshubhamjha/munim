@@ -227,3 +227,15 @@ describe("customer's page for a Razorpay bill or reminder", () => {
     expect((await fetch(`http://127.0.0.1:${base}/r/<script>`, { redirect: "manual" })).status).toBe(404);
   });
 });
+
+describe("bill sent on WhatsApp by voice", () => {
+  it("keeps the bill's own Razorpay page link (no extra 'amount owed' link)", async () => {
+    const fake = fakeRzp(); const { post } = await start(fake);
+    const bill = await post("/api/command", { text: "Ramesh ko adha kilo kanda 30 rupaye, ek kilo tamatar 50 rupaye, bill banao" });
+    const links = fake.seen.filter((x) => x.url === "/payment_links").length;
+    const r = await post("/api/command", { text: "WhatsApp bill", draft: bill.body.draft });
+    expect(r.body.type).toBe("reminder");
+    expect(decodeURIComponent(r.body.wa_link)).toMatch(/\/r\/1\b/);
+    expect(fake.seen.filter((x) => x.url === "/payment_links").length).toBe(links);
+  });
+});
