@@ -197,3 +197,9 @@ describe("parseBill", async () => {
     expect(items("आज रमेश को आधा किलो कांदा दिया 30 रुपया एक किलो टमाटर दिया 50 रुपया बिल बना दीजिए").map((x) => x.slice(1))).toEqual([[0.5, "kg", 30], [1, "kg", 50]]);
   });
 });
+
+describe("more payment words", () => {
+  it.each(["Sunita didi ne aaj 300 return kiye", "Ramesh ne 200 returned", "Ramesh ne 150 lautaye", "Ramesh ne apna 340 settle kar diya"])("%s → payment", (t) => {
+    expect(parseCommand(t).intent).toBe("record_payment");
+  });
+});
