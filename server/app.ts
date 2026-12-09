@@ -146,8 +146,11 @@ export function createApp(ledger: DB | CtxProvider, config: AppConfig = readConf
     res.json({ ok: true });
   });
 
+  // Which commit is running (Railway sets RAILWAY_GIT_COMMIT_SHA): `npm run live` compares it with GitHub.
+  const commit = (process.env.RAILWAY_GIT_COMMIT_SHA || process.env.GIT_COMMIT || "").trim().slice(0, 7) || null;
+  const startedAt = new Date().toISOString();
   app.get("/api/health", (_req, res) => {
-    res.json({ ok: true });
+    res.json({ ok: true, commit, started_at: startedAt });
   });
 
   app.get("/api/state", (req, res) => {

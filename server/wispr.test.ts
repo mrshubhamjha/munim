@@ -30,7 +30,7 @@ describe("/api/stt", () => {
 
   it("health works", async () => {
     const base = await start("");
-    expect(await (await fetch(`${base}/api/health`)).json()).toEqual({ ok: true });
+    expect(await (await fetch(`${base}/api/health`)).json()).toMatchObject({ ok: true });
   });
 });
 

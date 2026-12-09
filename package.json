@@ -16,7 +16,10 @@
     "start": "node server/dist/index.js",
     "test": "vitest run",
     "typecheck": "tsc -p server/tsconfig.json --noEmit && tsc -p web/tsconfig.json --noEmit",
-    "ui-check": "node scripts/ui-check.mjs"
+    "ui-check": "node scripts/ui-check.mjs",
+    "live": "sh scripts/deploy.sh status",
+    "deploy": "sh scripts/deploy.sh deploy",
+    "redeploy": "sh scripts/deploy.sh redeploy"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.14.0",
