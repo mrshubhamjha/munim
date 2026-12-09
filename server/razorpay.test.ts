@@ -174,6 +174,13 @@ describe("Razorpay sales and reminders", () => {
     await post("/api/webhooks/razorpay", body, { "x-razorpay-signature": sign(body) });
     const after = (await get("/api/customers")).body.find((c: { name: string }) => c.name === "Ramesh");
     expect(after.balance_paise).toBe(0);
+    // The reminder link lasts 7 days (bills: 1 day); the app is told so it can show a notice.
+    const req = fake.seen.find((x) => x.url === "/payment_links" && (x.body as { amount: number }).amount === ramesh.balance_paise)!.body as { expire_by: number };
+    expect(req.expire_by - Math.floor(Date.now() / 1000)).toBeGreaterThan(6.9 * 86400);
+    const note = await get(`/api/payments/online?since=${Date.now() - 60_000}`);
+    expect(note.body.paid).toHaveLength(1);
+    expect(note.body.paid[0]).toMatchObject({ kind: "due", customer_name: "Ramesh" });
+    expect(note.body.paid[0].reply).toMatch(/Ramesh ne WhatsApp reminder se 340 rupaye de diye/);
     expect(db.prepare("SELECT COUNT(*) n FROM sales WHERE source='razorpay'").get()).toEqual({ n: 0 }); // paying old udhaar isn't a new sale
   });
 

@@ -94,7 +94,8 @@ export class Razorpay {
       amount: input.amountPaise, currency: "INR",
       description: input.description.slice(0, 2048),
       reference_id: ref,
-      expire_by: Math.floor(this.now() / 1000) + 24 * 3600,
+      // A bill is paid at the counter (a day is plenty); a reminder may be paid days later.
+      expire_by: Math.floor(this.now() / 1000) + (input.kind === "due" ? 7 : 1) * 24 * 3600,
       notify: { sms: false, email: false }, reminder_enable: false,
       notes: { shop: input.shopName.slice(0, 200), customer: (input.customerName ?? "").slice(0, 200) },
     });
@@ -141,10 +142,15 @@ export class Razorpay {
     return this.row(linkId);
   }
 
-  /** Unpaid links from the last 2 days, oldest-checked first (for the background check). */
+  /** Unpaid links from the last 7 days, oldest-checked first (for the background check). */
   openLinks(limit: number): BillPayRow[] {
-    const rows = this.db.prepare("SELECT * FROM bill_pay WHERE status='created' AND created_at > ? ORDER BY created_at DESC LIMIT 200").all(this.now() - 2 * 86_400_000) as BillPayRow[];
+    const rows = this.db.prepare("SELECT * FROM bill_pay WHERE status='created' AND created_at > ? ORDER BY created_at DESC LIMIT 500").all(this.now() - 7 * 86_400_000) as BillPayRow[];
     return rows.sort((a, b) => (this.lastCheck.get(a.link_id) ?? 0) - (this.lastCheck.get(b.link_id) ?? 0)).slice(0, limit);
+  }
+
+  /** Payments that came in for a shop after `since` (ms), newest last: for the "paid" notice in the app. */
+  paidSince(shopKey: string, since: number): BillPayRow[] {
+    return this.db.prepare("SELECT * FROM bill_pay WHERE shop_key=? AND status='paid' AND paid_at > ? ORDER BY paid_at LIMIT 20").all(shopKey, since) as BillPayRow[];
   }
 
   async cancel(linkId: string): Promise<void> {

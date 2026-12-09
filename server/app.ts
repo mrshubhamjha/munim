@@ -74,6 +74,12 @@ export function createApp(ledger: DB | CtxProvider, config: AppConfig = readConf
       ctx.store.addSale({ amount_paise: row.amount_paise, method: "upi", items, customer_id: row.customer_id, source: "razorpay", ref: row.link_id });
     }
   };
+  const dueReply = (lang: string, name: string | null, paise: number) => {
+    const amt = (paise / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 });
+    if (lang === "en") return `${name ?? "A customer"} paid ₹${amt} from the WhatsApp reminder. Udhaar updated.`;
+    if (lang === "mr") return `${name ?? "Customer"} ne WhatsApp reminder varun ${amt} rupaye dile. Udhaar kami zhala.`;
+    return `${name ?? "Customer"} ne WhatsApp reminder se ${amt} rupaye de diye. Udhaar kam ho gaya.`;
+  };
   const paidReply = (lang: string, name: string | null, paise: number) => {
     const amt = (paise / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 });
     if (lang === "en") return `${name ? `${name} paid` : "Paid"} ₹${amt}. Bill payment received.`;
@@ -258,6 +264,23 @@ export function createApp(ledger: DB | CtxProvider, config: AppConfig = readConf
     }, 60_000);
     sweep.unref();
   }
+
+  // Payments that came in since the app last looked (reminder links paid on WhatsApp, bills): the app shows a notice.
+  app.get("/api/payments/online", (req, res) => {
+    if (!rzp) return res.json({ now: Date.now(), paid: [] });
+    const since = Math.max(Number(req.query.since) || 0, Date.now() - 7 * 86_400_000);
+    const { store } = provider.get(req);
+    const lang = store.shop().reply_language;
+    const rows = rzp.paidSince(shopKey(req), since);
+    for (const r of rows) applyPaid(r);
+    res.json({
+      now: Date.now(),
+      paid: rows.map((r) => ({
+        link_id: r.link_id, kind: r.kind, customer_name: r.customer_name, amount_paise: r.amount_paise, paid_at: r.paid_at,
+        reply: r.kind === "due" ? dueReply(lang, r.customer_name, r.amount_paise) : paidReply(lang, r.customer_name, r.amount_paise),
+      })),
+    });
+  });
 
   // Razorpay calls this when a payment link is paid (set the URL + secret in the Razorpay dashboard).
   app.post("/api/webhooks/razorpay", (req, res) => {

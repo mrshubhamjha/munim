@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type AppState } from "./api";
 import { Home } from "./screens/Home";
 import { Customers } from "./screens/Customers";
@@ -9,7 +9,7 @@ import { ImportExport } from "./screens/ImportExport";
 import { Pay } from "./screens/Pay";
 import { Login } from "./screens/Login";
 import { Insights } from "./screens/Insights";
-import { setServerTts } from "./voice";
+import { setServerTts, speak } from "./voice";
 import { ICONS, Icon } from "./appearance";
 import { isNative, startUpiSmsWatcher, watchListenRequests, LISTEN_EVENT } from "./native";
 
@@ -59,6 +59,34 @@ export function App() {
     }
   }, []);
 
+  // Online payments (WhatsApp reminder links, Razorpay bills) while the app is open: a notice + voice.
+  const [paidNotes, setPaidNotes] = useState<{ id: string; text: string }[]>([]);
+  const seenPaid = useRef(new Set<string>());
+  useEffect(() => {
+    if (!state?.razorpay) return;
+    let since = Date.now();
+    try { since = Math.max(since - 60_000, Number(sessionStorage.getItem("munim.onlineSince")) || 0); } catch { /* ok */ }
+    const seen = seenPaid.current;
+    const tick = async () => {
+      if (document.visibilityState !== "visible") return;
+      try {
+        const r = await api.get<{ now: number; paid: { link_id: string; kind: string; reply: string }[] }>(`/api/payments/online?since=${since}`);
+        since = r.now - 5_000;
+        try { sessionStorage.setItem("munim.onlineSince", String(since)); } catch { /* ok */ }
+        const fresh = r.paid.filter((p) => !seen.has(p.link_id) && p.kind === "due");
+        if (!fresh.length) return;
+        fresh.forEach((p) => seen.add(p.link_id));
+        setPaidNotes((n) => [...n.filter((x) => !fresh.some((p) => p.link_id === x.id)), ...fresh.map((p) => ({ id: p.link_id, text: p.reply }))].slice(-3));
+        for (const p of fresh) window.setTimeout(() => setPaidNotes((n) => n.filter((x) => x.id !== p.link_id)), 12_000);
+        void speak(fresh[fresh.length - 1].reply, state.shop.reply_language);
+        void refresh();
+      } catch { /* offline / logged out */ }
+    };
+    const t = window.setInterval(tick, 15_000);
+    void tick();
+    return () => window.clearInterval(t);
+  }, [state?.razorpay, state?.shop.reply_language, refresh]);
+
   // Android app: a UPI credit SMS opens Payments and gets matched there.
   useEffect(() => {
     if (isNative()) startUpiSmsWatcher(() => go({ name: "payments" }));
@@ -106,6 +134,16 @@ export function App() {
       {route.name === "settings" && <Settings state={state} refresh={refresh} />}
       {route.name === "insights" && <Insights state={state} refresh={refresh} />}
       {route.name === "import" && <ImportExport refresh={refresh} photo={!!state.keys.photo} />}
+      {paidNotes.length > 0 && (
+        <div className="paid-toasts" role="status" aria-live="polite">
+          {paidNotes.map((n) => (
+            <div key={n.id} className="paid-toast">
+              <span className="paid-tick" aria-hidden>✓</span><span>{n.text}</span>
+              <button aria-label="Band karein" onClick={() => setPaidNotes((x) => x.filter((y) => y.id !== n.id))}>✕</button>
+            </div>
+          ))}
+        </div>
+      )}
       <Nav route={route} />
     </div>
   );
