@@ -105,6 +105,7 @@ export function VoicePanel({ lang, engine, onChanged, wisprBridge = false }: { l
 
   const handleStep = useCallback(
     (s: Step): Promise<void> => {
+      if (hfWispr.current && s.type === "unknown") { setStep(null); return Promise.resolve(); } // shop chatter: ignore
       setStep(s);
       if (s.type === "bulk_reminder") setSentTo([]);
       setBillQr(null);
@@ -319,6 +320,7 @@ export function VoicePanel({ lang, engine, onChanged, wisprBridge = false }: { l
   }, [nativeSR, lang]);
 
   const stopHandsFree = useCallback(() => {
+    if (hfWispr.current) { hfCancel.current.v = true; void api.post("/api/wispr/stop").catch(() => {}); }
     hfOn.current = false;
     setHandsFree(false);
     setListening(false);
@@ -338,41 +340,14 @@ export function VoicePanel({ lang, engine, onChanged, wisprBridge = false }: { l
       const wl = (navigator as unknown as { wakeLock?: { request(t: "screen"): Promise<{ release(): Promise<void> }> } }).wakeLock;
       wakeLock.current = (await wl?.request("screen")) ?? null; // keep the screen on at the counter
     } catch { /* not supported */ }
-    await speak(wisprBridge
-      ? (lang === "en" ? "Hands-free on. Say Wispr, speak, then say done." : "Hands-free chalu. Wispr boliye, apni baat boliye, phir done boliye.")
-      : lang === "en" ? "Hands-free on. Say Munim, then your entry." : lang === "mr" ? "Hands-free chalu. Munim mhanun bola." : "Hands-free chalu. Munim bolkar boliye.", lang);
+    await speak(lang === "en" ? "Hands-free on. Say Munim, then your entry." : lang === "mr" ? "Hands-free chalu. Munim mhanun bola." : "Hands-free chalu. Munim bolkar boliye.", lang);
     let armed = false; // after a bare "Munim", the next sentence needs no wake word
-    let wisprOn = false, wisprSafety = 0;
-    const toggleWispr = async (on: boolean) => {
-      if (on) typeBox.current?.focus(); // Wispr types into whatever has focus
-      try { await api.post(`/api/wispr/${on ? "start" : "stop"}`); }
-      catch (e) { setNotice((e as Error).message); wisprOn = false; setWisprListening(false); return false; }
-      wisprOn = on; setWisprListening(on);
-      window.clearTimeout(wisprSafety);
-      if (on) wisprSafety = window.setTimeout(() => { if (wisprOn) { wisprTyping.current = Date.now(); void toggleWispr(false); } }, 30_000);
-      return true;
-    };
     while (hfOn.current) {
       setListening(true);
       const text = (await listenOnce()).trim();
       setListening(false);
       if (!hfOn.current) break;
       if (!text) continue;
-      if (wisprBridge) {
-        // Wispr Flow is listening: wait for "done", then stop it (it types the sentence; the box sends it).
-        if (wisprOn) {
-          if (endsWithDone(text)) { wisprTyping.current = Date.now(); await toggleWispr(false); }
-          setPartial("");
-          continue;
-        }
-        const afterWispr = stripWispr(text);
-        if (afterWispr !== null) {
-          typeBox.current?.focus();
-          setPartial("");
-          if (await toggleWispr(true) && afterWispr && endsWithDone(afterWispr)) { wisprTyping.current = Date.now(); await toggleWispr(false); }
-          continue;
-        }
-      }
       const awaitingAnswer = draft.current != null;
       let cmd = stripWakeWord(text);
       if (cmd === null) {
@@ -394,9 +369,86 @@ export function VoicePanel({ lang, engine, onChanged, wisprBridge = false }: { l
       setPartial("");
       await send({ text: cmd, engine: nativeSR ? "android-handsfree" : "browser-handsfree" });
     }
-  }, [lang, listenOnce, send, stopHandsFree, wisprBridge]);
+  }, [lang, listenOnce, send, stopHandsFree]);
 
   useEffect(() => () => { hfOn.current = false; hfAbort.current(); }, []);
+
+  /* --------- hands-free with the Wispr Flow app (Mac, local): Wispr does all the listening --------- */
+  const hfWispr = useRef(false);
+  const typedNow = useRef("");
+  const wisprCall = async (action: "start" | "stop") => {
+    try { await api.post(`/api/wispr/${action}`); return true; }
+    catch (e) { setNotice((e as Error).message); return false; }
+  };
+  /** Waits until you've said something and then paused (~1.5 s), using only the loudness of the mic. */
+  const waitForPause = (an: AnalyserNode, cancel: { v: boolean }) => new Promise<"spoke" | "idle" | "cancel">((resolve) => {
+    const buf = new Float32Array(an.fftSize);
+    let floor = 0.006, calib = 0, speech = 0, silent = 0, idle = 0, started = false, total = 0;
+    const t = window.setInterval(() => {
+      if (cancel.v) { window.clearInterval(t); resolve("cancel"); return; }
+      an.getFloatTimeDomainData(buf);
+      let sum = 0; for (let i = 0; i < buf.length; i++) sum += buf[i] * buf[i];
+      const rms = Math.sqrt(sum / buf.length);
+      setLevel(Math.min(1, rms * 10));
+      if (calib < 12) { floor = Math.max(0.003, floor * 0.7 + rms * 0.3); calib++; return; } // first ~0.6 s: room noise (and Wispr's start sound)
+      const th = Math.max(0.012, floor * 2.8);
+      if (rms > th) { speech += 50; silent = 0; if (speech >= 250) started = true; }
+      else { silent += 50; if (!started) { speech = 0; idle += 50; floor = floor * 0.97 + rms * 0.03; } }
+      if (started) total += 50;
+      if ((started && silent >= 1500) || total > 25_000) { window.clearInterval(t); setLevel(0); resolve("spoke"); }
+      else if (!started && idle >= 45_000) { window.clearInterval(t); setLevel(0); resolve("idle"); }
+    }, 50);
+  });
+  /** What Wispr typed into the box, once it stops changing (up to 6 s). */
+  const waitForWisprText = () => new Promise<string>((resolve) => {
+    let last = typedNow.current, still = 0, waited = 0;
+    const t = window.setInterval(() => {
+      waited += 100;
+      const v = typedNow.current;
+      if (v && v === last) still += 100; else { still = 0; last = v; }
+      if ((v && still >= 700) || waited >= 6000) { window.clearInterval(t); resolve(v.trim()); }
+    }, 100);
+  });
+  const hfCancel = useRef({ v: false });
+  const startWisprHandsFree = useCallback(async () => {
+    if (hfOn.current) return;
+    hfOn.current = true; hfWispr.current = true; hfCancel.current = { v: false };
+    setHandsFree(true); setTyping(false); setNotice(null);
+    let stream: MediaStream | null = null, ctx: AudioContext | null = null;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+      ctx = new AudioContext();
+      const an = ctx.createAnalyser(); an.fftSize = 1024;
+      ctx.createMediaStreamSource(stream).connect(an);
+      await speak(lang === "en" ? "Hands-free on. Just speak." : "Hands-free chalu. Bas boliye.", lang);
+      while (hfOn.current) {
+        typedNow.current = ""; setTyped("");
+        typeBox.current?.focus();
+        if (!(await wisprCall("start"))) break;
+        setWisprListening(true);
+        const r = await waitForPause(an, hfCancel.current);
+        await wisprCall("stop");
+        setWisprListening(false);
+        if (r === "cancel" || !hfOn.current) break;
+        if (r === "idle") continue;
+        const said = await waitForWisprText();
+        typedNow.current = ""; setTyped("");
+        if (!said || !hfOn.current) continue;
+        const cmd = stripWakeWord(said) ?? said;
+        if (isStopPhrase(cmd)) { await speak(lang === "en" ? "Hands-free off." : "Hands-free band.", lang); break; }
+        setHeard(cmd);
+        await send({ text: cmd, engine: FLOW_ENGINE });
+        await new Promise((res) => window.setTimeout(res, 250));
+      }
+    } catch {
+      setNotice("Mic nahi mila. Chrome ko microphone ki permission dein.");
+    } finally {
+      stream?.getTracks().forEach((t) => t.stop());
+      void ctx?.close();
+      hfOn.current = false; hfWispr.current = false;
+      setHandsFree(false); setWisprListening(false); setLevel(0);
+    }
+  }, [lang, send]);
 
   // Hands-free (tile / shortcut / listen on open): listen until the speaker stops.
   useEffect(() => {
@@ -459,6 +511,8 @@ export function VoicePanel({ lang, engine, onChanged, wisprBridge = false }: { l
     send({ text: t, engine });
   };
   const onTyped = (v: string) => {
+    typedNow.current = v;
+    if (hfWispr.current) { setTyped(v); return; }
     const bulk = isBulkInsert(typed, v);
     setTyped(v);
     if (flowTimer.current) { clearTimeout(flowTimer.current); flowTimer.current = null; }
@@ -572,7 +626,7 @@ export function VoicePanel({ lang, engine, onChanged, wisprBridge = false }: { l
         {notice && <div className="notice small">{notice}</div>}
 
         <div className="transcript" aria-live="polite">
-          {wisprListening ? <span className="wispr-live">● Wispr Flow sun raha hai… khatam karke “done” boliye</span> : shownTranscript && !(handsFree && wisprBridge) ? <>“{shownTranscript}”</> : handsFree ? <span className="muted">{wisprBridge ? "Boliye: “Wispr” … apni baat … “done”" : "Bas boliye: “Munim, Ramesh ne 120 ka saaman liya”"}</span> : !used ? null : <span className="muted">Box mein Wispr Flow se boliye</span>}
+          {wisprListening ? <span className="wispr-live">● Wispr Flow sun raha hai… boliye, rukte hi bhej denge</span> : shownTranscript ? <>“{shownTranscript}”</> : handsFree ? <span className="muted">{wisprBridge ? "Wispr Flow se bas boliye" : "Bas boliye: “Munim, Ramesh ne 120 ka saaman liya”"}</span> : !used ? null : <span className="muted">Box mein Wispr Flow se boliye</span>}
         </div>
 
         {!used && !step && !listening && (
@@ -587,7 +641,7 @@ export function VoicePanel({ lang, engine, onChanged, wisprBridge = false }: { l
         <form className="composer" onSubmit={submitTyped}>
           <div className={`composer-box ${listening ? "listening" : ""}`}>
             <input ref={typeBox} className="composer-input" value={typed} onChange={(e) => onTyped(e.target.value)}
-              placeholder={handsFree ? (wisprBridge ? "“Wispr” boliye, phir apni baat, phir “done”" : "Hands-free: “Munim, …” boliye") : listening ? "Sun raha hoon…" : "Wispr Flow se boliye…"} aria-label="Bolkar ya likhkar bhejiye" autoFocus={typing || flowMic} />
+              placeholder={handsFree ? (wisprBridge ? "Wispr Flow sun raha hai…" : "Hands-free: “Munim, …” boliye") : listening ? "Sun raha hoon…" : "Wispr Flow se boliye…"} aria-label="Bolkar ya likhkar bhejiye" autoFocus={typing || flowMic} />
             <button className="composer-send" type="submit" disabled={busy || !typed.trim()} aria-label="Bhejein">Bhejein <span aria-hidden>→</span></button>
           </div>
           {(listening || busy || handsFree) && (
@@ -602,12 +656,12 @@ export function VoicePanel({ lang, engine, onChanged, wisprBridge = false }: { l
           <div className="composer-tools">
             <span className="composer-hint">{handsFree
               ? wisprBridge
-                ? <><b>Hands-free + Wispr Flow:</b> “Wispr” bolte hi Wispr sunna shuru karega; “done” bolte hi likhkar bhej dega.</>
+                ? <><b>Hands-free + Wispr Flow:</b> bas boliye. Rukte hi Wispr likh dega aur Munim bhej dega. Band karne ke liye button dabaiye ya “Munim band karo”.</>
                 : <><b>Hands-free chalu:</b> koi button nahi. “Munim” bolkar apni baat boliye.</>
               : <><b>Wispr Flow</b> se boliye: box mein click karke <kbd>fn</kbd> dabaaiye, apne aap bhej denge.</>}</span>
             {hasBrowserSpeech && (
               <>
-                <button type="button" className={`hf-btn ${handsFree ? "on" : ""}`} aria-pressed={handsFree} onClick={() => (handsFree ? stopHandsFree() : startHandsFree())}>
+                <button type="button" className={`hf-btn ${handsFree ? "on" : ""}`} aria-pressed={handsFree} onClick={() => (handsFree ? stopHandsFree() : wisprBridge ? startWisprHandsFree() : startHandsFree())}>
                   Hands-free {handsFree ? "ON" : "OFF"}
                 </button>
                 <button
