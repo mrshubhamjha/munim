@@ -344,7 +344,8 @@ export function VoicePanel({ lang, engine, onChanged, wisprBridge = false }: { l
     let armed = false; // after a bare "Munim", the next sentence needs no wake word
     let wisprOn = false, wisprSafety = 0;
     const toggleWispr = async (on: boolean) => {
-      try { await api.post("/api/wispr/toggle"); }
+      if (on) typeBox.current?.focus(); // Wispr types into whatever has focus
+      try { await api.post(`/api/wispr/${on ? "start" : "stop"}`); }
       catch (e) { setNotice((e as Error).message); wisprOn = false; setWisprListening(false); return false; }
       wisprOn = on; setWisprListening(on);
       window.clearTimeout(wisprSafety);

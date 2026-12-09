@@ -10,7 +10,7 @@ import { z } from "zod";
 import { parseImportFile, fileHash, ImportError, round2, IMPORT_FORMATS, type PhotoReader } from "./importer";
 import type { PayLinks } from "./paylinks";
 import { computeInsights } from "./insights";
-import { bridgeFromEnv, pressShortcut, isLocal } from "./wisprBridge";
+import { bridgeAvailable, openWispr, isLocal } from "./wisprBridge";
 import { addSampleHistory, removeSampleHistory, hasSampleHistory } from "./demoHistory";
 import { Razorpay, RazorpayError, verifyWebhook, type BillPayRow } from "./razorpay";
 import { payPagePath } from "./replies";
@@ -57,7 +57,7 @@ export function createApp(ledger: DB | CtxProvider, config: AppConfig = readConf
   const ttsLimit = new RateLimiter((config.perMinute ?? 20) * 2, (config.perDay ?? 1000) * 2);
   const ttsCache = new AudioCache();
   const accounts = provider instanceof AccountProvider ? provider.accounts : null;
-  const wisprBridge = bridgeFromEnv();
+  const wisprBridge = bridgeAvailable();
   const rzp = opts.razorpay ?? null;
   const shopKey = (req: express.Request) => provider.keyOf?.(req) ?? "shared";
 
@@ -342,10 +342,12 @@ export function createApp(ledger: DB | CtxProvider, config: AppConfig = readConf
     res.json({ ok: true });
   });
 
-  // Hands-free "Wispr … done": press Wispr Flow's hands-free shortcut on this Mac (local only).
-  app.post("/api/wispr/toggle", async (req, res) => {
+  // Hands-free "Wispr … done": start / stop the Wispr Flow app on this Mac (local only).
+  app.post("/api/wispr/:action", async (req, res) => {
+    const action = req.params.action;
+    if (action !== "start" && action !== "stop") return res.status(404).json({ error: "not found" });
     if (!wisprBridge || !isLocal(req.socket.remoteAddress)) return res.status(404).json({ error: "Wispr bridge sirf Mac par local Munim mein chalta hai." });
-    const r = await pressShortcut(wisprBridge.script);
+    const r = await openWispr(action);
     if (!r.ok) return res.status(500).json({ error: r.error });
     res.json({ ok: true });
   });
