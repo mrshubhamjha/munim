@@ -47,6 +47,12 @@ export function Home({ state, refresh }: { state: AppState; refresh: () => Promi
         <button className="icon-btn" aria-label="Settings" onClick={() => go({ name: "settings" })}>⚙️</button>
       </header>
       <main className="content">
+        {!state.account && state.login && (
+          <div className="login-card">
+            <span>🏪 Yeh demo dukaan hai. Apna khata shuru karne ke liye login karein.</span>
+            <button className="btn primary" onClick={() => go({ name: "login" })}>Login / Sign up</button>
+          </div>
+        )}
         {closing && (
           <div className="closing-card" role="status">
             <div className="closing-head">

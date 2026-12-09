@@ -13,6 +13,7 @@ import { payPagePath } from "./replies";
 import { RateLimiter } from "./ratelimit";
 import { synthesizeSarvam, AudioCache, TtsError, TTS_MAX_CHARS } from "./tts";
 import { transcribeWithWispr, buildDictionary, WisprError } from "./wispr";
+import { AccountProvider, AuthError, accountOf, readSessionToken, sessionCookie } from "./accounts";
 
 export interface AppConfig {
   wisprKey: string;
@@ -51,6 +52,8 @@ export function createApp(ledger: DB | CtxProvider, config: AppConfig = readConf
   // Every reply is spoken, so TTS gets twice the STT allowance.
   const ttsLimit = new RateLimiter((config.perMinute ?? 20) * 2, (config.perDay ?? 1000) * 2);
   const ttsCache = new AudioCache();
+  const accounts = provider instanceof AccountProvider ? provider.accounts : null;
+  const otpLimit = new RateLimiter(5, 2000);
   const app = express();
   app.set("trust proxy", 1); // real client IP behind Railway/Render proxies
   app.use("/api/stt", express.json({ limit: "8mb" }));
@@ -97,6 +100,37 @@ export function createApp(ledger: DB | CtxProvider, config: AppConfig = readConf
     }
   });
 
+  // Shop login: mobile number + one-time code. Without login the visitor uses the demo shop.
+  app.post("/api/auth/otp", async (req, res) => {
+    if (!accounts) return res.status(501).json({ error: "Login band hai." });
+    if (!otpLimit.allow(req.ip ?? "?")) return res.status(429).json({ error: "Bahut koshish. Ek minute baad dobara karein." });
+    try {
+      const r = await accounts.requestOtp(req.body?.phone);
+      res.json({ ok: true, phone: r.phone, mode: accounts.otpMode, ...(r.dev_code ? { dev_code: r.dev_code } : {}) });
+    } catch (e) {
+      if (e instanceof AuthError) return res.status(e.status).json({ error: e.message });
+      throw e;
+    }
+  });
+
+  app.post("/api/auth/verify", (req, res) => {
+    if (!accounts) return res.status(501).json({ error: "Login band hai." });
+    try {
+      const r = accounts.verifyOtp(req.body?.phone, req.body?.code);
+      res.append("Set-Cookie", sessionCookie(req, r.token));
+      res.json({ ok: true, phone: r.account.phone, new_shop: r.created });
+    } catch (e) {
+      if (e instanceof AuthError) return res.status(e.status).json({ error: e.message });
+      throw e;
+    }
+  });
+
+  app.post("/api/auth/logout", (req, res) => {
+    accounts?.logout(readSessionToken(req));
+    res.append("Set-Cookie", sessionCookie(req, "", 0));
+    res.json({ ok: true });
+  });
+
   app.get("/api/health", (_req, res) => {
     res.json({ ok: true });
   });
@@ -107,7 +141,9 @@ export function createApp(ledger: DB | CtxProvider, config: AppConfig = readConf
       shop: store.shop(),
       totals: store.totals(),
       keys: { wispr: !!config.wisprKey, llm: !!config.llmKey, tts: !!config.sarvamKey, photo: !!opts.photo },
-      private_demo: provider.mode === "per_visitor",
+      private_demo: provider.mode === "per_visitor" && !accountOf(req),
+      account: accountOf(req) ? { phone: accountOf(req)!.phone } : null,
+      login: accounts ? { otp_mode: accounts.otpMode } : null,
     });
   });
 
@@ -123,6 +159,8 @@ export function createApp(ledger: DB | CtxProvider, config: AppConfig = readConf
   });
 
   app.post("/api/reset", (req, res) => {
+    // A real shop's khata is never wiped back to demo data.
+    if (accountOf(req)) return res.status(403).json({ error: "Apni dukaan ka data reset nahi hota." });
     const { db } = provider.get(req);
     resetDemo(db);
     res.json({ ok: true });

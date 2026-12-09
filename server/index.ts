@@ -7,6 +7,8 @@ import { createLlmParser } from "./llm";
 import { DemoPool } from "./demos";
 import { createPhotoReader, createGeminiPhotoReader } from "./importer";
 import { PayLinks } from "./paylinks";
+import { Accounts, AccountProvider, senderFromEnv } from "./accounts";
+import { sharedProvider } from "./demos";
 
 const config = readConfig();
 const llm = config.llmKey ? createLlmParser(config.llmKey, config.llmModel) : null;
@@ -24,7 +26,13 @@ const photo = geminiKey ? createGeminiPhotoReader(geminiKey, visionModel)
   : config.llmKey ? createPhotoReader(config.llmKey, visionModel) : null;
 // Short /p/<code> pay links, shared by every visitor (the customer isn't the shop's visitor).
 const payLinks = new PayLinks(path.join(path.dirname(DB_PATH), "paylinks.db"));
-const { app } = createApp(pool ?? openDb(), config, llm, { photo, payLinks });
+// Shop login (mobile + OTP): each account gets its own ledger in data/shops/. Not logged in = demo.
+const dataDir = path.dirname(DB_PATH);
+const otpSender = senderFromEnv();
+const accounts = new Accounts(path.join(dataDir, "accounts.db"), otpSender);
+setInterval(() => accounts.cleanup(), 3_600_000).unref();
+const provider = new AccountProvider(accounts, pool ?? sharedProvider(openDb(), llm), path.join(dataDir, "shops"), llm);
+const { app } = createApp(provider, config, llm, { photo, payLinks });
 const port = Number(process.env.PORT) || 3000;
 
 app.listen(port, () => {
@@ -33,5 +41,6 @@ app.listen(port, () => {
   console.log(`  speech:   ${config.wisprKey ? "Wispr Flow" : "Browser (Wispr key not set)"}`);
   console.log(`  voice:    ${config.sarvamKey ? `Sarvam ${config.sarvamModel}` : "Browser voice (Sarvam key not set)"}`);
   console.log(`  parser:   rules${config.llmKey ? ` + LLM (${config.llmModel})` : " only (LLM key not set)"}`);
+  console.log(`  login:    mobile + OTP (${otpSender.mode === "sms" ? "SMS via MSG91" : "TEST MODE: code shown on screen, set OTP_PROVIDER=msg91 for real SMS"})`);
   console.log(`  import:   PDF, Excel, CSV, Tally XML, contacts${photo ? ` + khata photos (${visionModel})` : " (khata photos need GEMINI_API_KEY or LLM_API_KEY)"}`);
 });

@@ -64,6 +64,7 @@ No `.env` file or keys are needed. On first start, Munim seeds a demo shop, **Sh
 | `SARVAM_SPEAKER` | Sarvam voice name (e.g. `shubh`, `priya`, `ritu`, `aditya`) | Sarvam's default (`shubh`) |
 | `LLM_API_KEY` | Anthropic API key, used only when the rule parser is unsure | Rule-based parser only (it handles the whole core flow) |
 | `LLM_MODEL` | Claude model for the LLM fallback | `claude-haiku-5-5` |
+| `OTP_PROVIDER` | `msg91` sends shop-login OTPs by SMS (with `MSG91_AUTH_KEY`, `MSG91_TEMPLATE_ID`) | Test mode: the OTP is shown on screen. Fine for demos, **not secure for real shops** |
 | `GEMINI_API_KEY` | Google Gemini key that reads photos of a paper khata (Import); used first if set | Photo import shows "key chahiye" (unless `LLM_API_KEY` is set) |
 | `GEMINI_VISION_MODEL` | Gemini model for khata photos | `gemini-3.5-flash` |
 | `LLM_VISION_MODEL` | Claude model that reads photos of a paper khata (Import), when no Gemini key | `claude-opus-5-5` |

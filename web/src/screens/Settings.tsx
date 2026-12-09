@@ -136,12 +136,20 @@ export function Settings({ state, refresh }: { state: AppState; refresh: () => P
     setMsg("Demo data reset ho gaya");
   };
 
+  const logout = async () => {
+    if (!confirm("Logout karein? Aapka khata safe rahega, dobara login karke wapas milega.")) return;
+    await api.post("/api/auth/logout");
+    await refresh();
+    go({ name: "home" });
+  };
+
   const lang = state.shop.reply_language;
   const engine = state.shop.stt_engine;
   return (
     <>
       <header className="topbar"><button className="back-btn" onClick={() => go({ name: "home" })}>← Home</button><h1>Settings</h1></header>
       <main className="content">
+        {state.account && state.shop.name === "Meri Dukaan" && <div className="notice" role="status">Swagat hai! Apni dukaan ka naam aur UPI ID daalein, taaki bill aur reminder mein sahi naam jaaye.</div>}
         <div className="field">
           <label htmlFor="shopname">Dukaan ka naam (Shop name)</label>
           <input id="shopname" className="input" value={name} onChange={(e) => setName(e.target.value)} onBlur={() => name !== state.shop.name && save({ name })} />
@@ -179,7 +187,18 @@ export function Settings({ state, refresh }: { state: AppState; refresh: () => P
           <div className="small muted">Khatabook, OkCredit, Vyapar, Tally ya Excel se customer aur hisaab laayein. Apna data CSV mein download karein.</div>
           <button className="btn" onClick={() => go({ name: "import" })}>📥 Import / 📤 Export</button>
         </div>
-        <button className="btn danger" onClick={reset}>Reset demo data</button>
+        {state.account ? (
+          <div className="field">
+            <label>Account</label>
+            <div className="small muted">Login: {state.account.phone.replace(/(\d{5})(\d{5})/, "$1 $2")}</div>
+            <button className="btn" onClick={logout}>Logout</button>
+          </div>
+        ) : (
+          <>
+            {state.login && <button className="btn primary" onClick={() => go({ name: "login" })}>🏪 Apni dukaan: Login / Sign up</button>}
+            <button className="btn danger" onClick={reset}>Reset demo data</button>
+          </>
+        )}
         {msg && <div className="notice" role="status">{msg}</div>}
       </main>
     </>

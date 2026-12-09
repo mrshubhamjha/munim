@@ -44,7 +44,8 @@ CREATE TABLE IF NOT EXISTS reminders (
 
 export type DB = Database.Database;
 
-export function openDb(file = DB_PATH): DB {
+/** `seed: false` opens a real shop's ledger: it starts empty instead of with the demo customers. */
+export function openDb(file = DB_PATH, opts: { seed?: boolean } = {}): DB {
   if (file !== ":memory:") fs.mkdirSync(path.dirname(file), { recursive: true });
   const db = new Database(file);
   db.pragma("journal_mode = WAL");
@@ -52,7 +53,10 @@ export function openDb(file = DB_PATH): DB {
   db.exec(SCHEMA);
   migrate(db);
   const has = db.prepare("SELECT COUNT(*) AS n FROM shops").get() as { n: number };
-  if (has.n === 0) seed(db);
+  if (has.n === 0) {
+    if (opts.seed === false) db.prepare("INSERT INTO shops (name, reply_language, stt_engine) VALUES ('Meri Dukaan', 'hi', 'wispr')").run();
+    else seed(db);
+  }
   return db;
 }
 

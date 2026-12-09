@@ -23,7 +23,7 @@ export interface CtxProvider {
   readonly mode: "shared" | "per_visitor";
 }
 
-function makeCtx(db: DB, llm: LlmParse | null): Ctx {
+export function makeCtx(db: DB, llm: LlmParse | null): Ctx {
   const store = new Store(db);
   return { db, store, flow: new Flow(store, llm), payments: new Payments(store) };
 }

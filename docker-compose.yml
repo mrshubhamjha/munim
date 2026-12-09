@@ -18,6 +18,9 @@ services:
       RATE_LIMIT_PER_MINUTE: ${RATE_LIMIT_PER_MINUTE:-20}
       RATE_LIMIT_PER_DAY: ${RATE_LIMIT_PER_DAY:-1000}
       DEMO_MODE: ${DEMO_MODE:-}
+      OTP_PROVIDER: ${OTP_PROVIDER:-}
+      MSG91_AUTH_KEY: ${MSG91_AUTH_KEY:-}
+      MSG91_TEMPLATE_ID: ${MSG91_TEMPLATE_ID:-}
     volumes: ["munim-data:/app/data"]
 volumes:
   munim-data:

@@ -17,6 +17,10 @@ export interface AppState {
   keys: { wispr: boolean; llm: boolean; tts: boolean; photo?: boolean };
   /** True on the public link: this visitor has a private copy of the demo shop. */
   private_demo?: boolean;
+  /** The logged-in shop owner, or null on the demo. */
+  account?: { phone: string } | null;
+  /** Login is available; "test" shows the OTP on screen instead of sending an SMS. */
+  login?: { otp_mode: "test" | "sms" } | null;
 }
 
 async function req<T>(method: string, url: string, body?: unknown): Promise<T> {
