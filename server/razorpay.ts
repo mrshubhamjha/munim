@@ -23,6 +23,10 @@ export interface BillPayRow {
   link_id: string; shop_key: string; amount_paise: number; short_url: string; status: BillPayStatus;
   customer_id: number | null; customer_name: string | null; credited: number; payment_id: string | null;
   applied: number; created_at: number; paid_at: number | null;
+  /** Bill items (JSON), for counting a paid bill as a sale. */
+  items: string | null;
+  /** "bill" (a sale) or "due" (a reminder for udhaar already owed). */
+  kind: "bill" | "due";
 }
 
 export class RazorpayError extends Error {
@@ -57,6 +61,9 @@ export class Razorpay {
       status TEXT NOT NULL DEFAULT 'created', customer_id INTEGER, customer_name TEXT, credited INTEGER NOT NULL DEFAULT 0,
       payment_id TEXT, applied INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, paid_at INTEGER
     )`);
+    const cols = (this.db.prepare("PRAGMA table_info(bill_pay)").all() as { name: string }[]).map((c) => c.name);
+    if (!cols.includes("items")) this.db.exec("ALTER TABLE bill_pay ADD COLUMN items TEXT");
+    if (!cols.includes("kind")) this.db.exec("ALTER TABLE bill_pay ADD COLUMN kind TEXT NOT NULL DEFAULT 'bill'");
   }
 
   get testMode(): boolean { return this.cfg.keyId.startsWith("rzp_test_"); }
@@ -80,7 +87,7 @@ export class Razorpay {
   }
 
   /** A payment link for one bill. */
-  async createBillLink(input: { shopKey: string; amountPaise: number; description: string; customerId: number | null; customerName: string | null; shopName: string }): Promise<BillPayRow> {
+  async createBillLink(input: { shopKey: string; amountPaise: number; description: string; customerId: number | null; customerName: string | null; shopName: string; items?: unknown[] | null; kind?: "bill" | "due" }): Promise<BillPayRow> {
     if (!Number.isInteger(input.amountPaise) || input.amountPaise < 100) throw new RazorpayError("Amount kam se kam ₹1 hona chahiye.", 400);
     const ref = `munim-${crypto.randomBytes(6).toString("hex")}`;
     const link = await this.call<{ id: string; short_url: string }>("POST", "/payment_links", {
@@ -91,8 +98,9 @@ export class Razorpay {
       notify: { sms: false, email: false }, reminder_enable: false,
       notes: { shop: input.shopName.slice(0, 200), customer: (input.customerName ?? "").slice(0, 200) },
     });
-    this.db.prepare("INSERT INTO bill_pay (link_id, shop_key, amount_paise, short_url, customer_id, customer_name, created_at) VALUES (?,?,?,?,?,?,?)")
-      .run(link.id, input.shopKey, input.amountPaise, link.short_url, input.customerId, input.customerName, this.now());
+    const kind = input.kind ?? "bill";
+    this.db.prepare("INSERT INTO bill_pay (link_id, shop_key, amount_paise, short_url, customer_id, customer_name, created_at, items, kind, credited) VALUES (?,?,?,?,?,?,?,?,?,?)")
+      .run(link.id, input.shopKey, input.amountPaise, link.short_url, input.customerId, input.customerName, this.now(), input.items ? JSON.stringify(input.items) : null, kind, kind === "due" ? 1 : 0);
     return this.row(link.id)!;
   }
 
@@ -131,6 +139,12 @@ export class Razorpay {
       this.db.prepare("UPDATE bill_pay SET status=? WHERE link_id=? AND status='created'").run(link.status, linkId);
     }
     return this.row(linkId);
+  }
+
+  /** Unpaid links from the last 2 days, oldest-checked first (for the background check). */
+  openLinks(limit: number): BillPayRow[] {
+    const rows = this.db.prepare("SELECT * FROM bill_pay WHERE status='created' AND created_at > ? ORDER BY created_at DESC LIMIT 200").all(this.now() - 2 * 86_400_000) as BillPayRow[];
+    return rows.sort((a, b) => (this.lastCheck.get(a.link_id) ?? 0) - (this.lastCheck.get(b.link_id) ?? 0)).slice(0, limit);
   }
 
   async cancel(linkId: string): Promise<void> {

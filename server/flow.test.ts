@@ -21,7 +21,8 @@ beforeEach(() => {
 
 describe("seed data", () => {
   it("has 5 customers with the spec balances", () => {
-    expect(store.customers()).toHaveLength(5);
+    expect(store.customers()).toHaveLength(17); // 5 with balances + 12 regulars whose udhaar is settled (demo history)
+    expect(store.customers().filter((c) => c.balance_paise !== 0)).toHaveLength(4);
     expect(bal("Ramesh")).toBe(340);
     expect(bal("Rakesh")).toBe(150);
     expect(bal("Sunita didi")).toBe(1200);

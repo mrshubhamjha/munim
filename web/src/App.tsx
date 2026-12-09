@@ -8,6 +8,7 @@ import { Settings } from "./screens/Settings";
 import { ImportExport } from "./screens/ImportExport";
 import { Pay } from "./screens/Pay";
 import { Login } from "./screens/Login";
+import { Insights } from "./screens/Insights";
 import { setServerTts } from "./voice";
 import { ICONS, Icon } from "./appearance";
 import { isNative, startUpiSmsWatcher, watchListenRequests, LISTEN_EVENT } from "./native";
@@ -19,7 +20,8 @@ export type Route =
   | { name: "payments" }
   | { name: "settings" }
   | { name: "import" }
-  | { name: "login" };
+  | { name: "login" }
+  | { name: "insights" };
 
 function parseHash(): Route {
   const h = location.hash.replace(/^#\/?/, "");
@@ -30,6 +32,7 @@ function parseHash(): Route {
   if (a === "settings") return { name: "settings" };
   if (a === "import") return { name: "import" };
   if (a === "login") return { name: "login" };
+  if (a === "insights") return { name: "insights" };
   return { name: "home" };
 }
 
@@ -101,6 +104,7 @@ export function App() {
       {route.name === "customer" && <CustomerDetail id={route.id} state={state} refresh={refresh} />}
       {route.name === "payments" && <Payments refresh={refresh} state={state} />}
       {route.name === "settings" && <Settings state={state} refresh={refresh} />}
+      {route.name === "insights" && <Insights />}
       {route.name === "import" && <ImportExport refresh={refresh} photo={!!state.keys.photo} />}
       <Nav route={route} />
     </div>
@@ -111,6 +115,7 @@ function Nav({ route }: { route: Route }) {
   const tabs: Array<{ r: Route; label: string; ico: string; match: Route["name"][] }> = [
     { r: { name: "home" }, label: "Home", ico: ICONS.mic, match: ["home", "settings", "import"] },
     { r: { name: "customers" }, label: "Customers", ico: ICONS.users, match: ["customers", "customer"] },
+    { r: { name: "insights" }, label: "Insights", ico: ICONS.chart, match: ["insights"] },
     { r: { name: "payments" }, label: "Payments", ico: ICONS.rupee, match: ["payments"] },
   ];
   return (

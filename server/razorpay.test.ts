@@ -146,3 +146,43 @@ describe("bills with Razorpay", () => {
     expect((await get("/api/bills/plink_1/status")).status).toBe(404);
   });
 });
+
+describe("Razorpay sales and reminders", () => {
+  const BILL = "Ramesh ko adha kilo kanda 30 rupaye, ek kilo tamatar 50 rupaye, bill banao";
+  const paidHook = (id: string, pid: string) => JSON.stringify({ event: "payment_link.paid", payload: { payment_link: { entity: { id } }, payment: { entity: { id: pid } } } });
+
+  it("a bill paid on the spot through Razorpay is a UPI sale with its items", async () => {
+    const fake = fakeRzp(); const { post, db } = await start(fake);
+    const bill = await post("/api/command", { text: BILL });
+    const body = paidHook(bill.body.bill.pay_link_id, "pay_S1");
+    await post("/api/webhooks/razorpay", body, { "x-razorpay-signature": sign(body) });
+    const sale = db.prepare("SELECT amount_paise, method, source, items FROM sales WHERE source='razorpay'").get() as { amount_paise: number; method: string; items: string };
+    expect(sale).toMatchObject({ amount_paise: 8000, method: "upi" });
+    expect(JSON.parse(sale.items)).toHaveLength(2);
+  });
+
+  it("a WhatsApp reminder carries a Razorpay link for the amount owed; paying it records the payment", async () => {
+    const fake = fakeRzp(); const { post, get, db } = await start(fake);
+    const ramesh = (await get("/api/customers")).body.find((c: { name: string }) => c.name === "Ramesh");
+    const r = await post("/api/reminders", { customer_id: ramesh.id });
+    expect(r.body.type).toBe("reminder");
+    expect(r.body.pay_url).toMatch(/^https:\/\/rzp\.io\//);
+    expect(r.body.message).toContain(r.body.pay_url);
+    expect(decodeURIComponent(r.body.wa_link)).toContain(r.body.pay_url);
+    expect((fake.seen.at(-1)!.body as { amount: number }).amount).toBe(ramesh.balance_paise);
+    const body = paidHook(r.body.pay_link_id, "pay_R1");
+    await post("/api/webhooks/razorpay", body, { "x-razorpay-signature": sign(body) });
+    const after = (await get("/api/customers")).body.find((c: { name: string }) => c.name === "Ramesh");
+    expect(after.balance_paise).toBe(0);
+    expect(db.prepare("SELECT COUNT(*) n FROM sales WHERE source='razorpay'").get()).toEqual({ n: 0 }); // paying old udhaar isn't a new sale
+  });
+
+  it("'Sabko reminder bhejo' gives each customer their own Razorpay link", async () => {
+    const fake = fakeRzp(); const { post } = await start(fake);
+    const r = await post("/api/command", { text: "Sabko reminder bhejo" });
+    expect(r.body.type).toBe("bulk_reminder");
+    const links = r.body.items.map((i: { message: string }) => i.message.match(/https:\/\/rzp\.io\/rzp\/\S+/)?.[0]);
+    expect(links.every(Boolean)).toBe(true);
+    expect(new Set(links).size).toBe(links.length);
+  });
+});

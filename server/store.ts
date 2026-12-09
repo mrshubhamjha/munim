@@ -141,6 +141,13 @@ export class Store {
     return this.entry(Number(r.lastInsertRowid))!;
   }
 
+  /** A bill paid on the spot (cash, or UPI through Razorpay): counted in Insights as a sale. */
+  addSale(input: { amount_paise: number; method: "cash" | "upi"; items?: { name: string; qty_text?: string | null; amount: number }[] | null; customer_id?: number | null; source: string; ref?: string | null }): void {
+    if (!Number.isFinite(input.amount_paise) || input.amount_paise <= 0) return;
+    this.db.prepare("INSERT INTO sales (customer_id, amount_paise, method, items, source, ref) VALUES (?,?,?,?,?,?)")
+      .run(input.customer_id ?? null, Math.round(input.amount_paise), input.method, input.items ? JSON.stringify(input.items.map((i) => ({ name: i.name, qty_text: i.qty_text ?? null, amount: i.amount }))) : null, input.source, input.ref ?? null);
+  }
+
   entry(id: number): EntryRow | undefined {
     return this.db.prepare(`${ENTRY_SELECT} WHERE e.id=?`).get(id) as EntryRow | undefined;
   }

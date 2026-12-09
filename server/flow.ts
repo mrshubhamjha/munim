@@ -364,6 +364,14 @@ export class Flow {
     return { type: "bill", reply, bill, customer_name: draft.customer_name, options, draft };
   }
 
+  /** "Paise mil gaye": the bill was paid at the counter, so it's a sale (not udhaar). */
+  private billPaidCash(draft: Draft): Step {
+    const bill = draft.bill;
+    if (bill && !bill.pay_link_id) this.store.addSale({ amount_paise: Math.round(bill.total * 100), method: "cash", items: bill.items, customer_id: draft.customer_id, source: "bill" });
+    else if (bill) this.store.addSale({ amount_paise: Math.round(bill.total * 100), method: "cash", items: bill.items, customer_id: draft.customer_id, source: "bill", ref: bill.pay_link_id });
+    return { type: "info", reply: R.billPaid(this.lang(), bill?.total ?? 0) };
+  }
+
   private billCredit(draft: Draft): Step {
     const l = this.lang();
     if (!draft.customer_id || !draft.bill) return { type: "info", reply: R.askWho(l) };
@@ -475,7 +483,7 @@ export class Flow {
         return { type: "info", reply: R.cancelled(l) };
       case "bill":
         if (choice === "credit") return this.billCredit(draft);
-        if (choice === "paid") return { type: "info", reply: R.billPaid(l, draft.bill?.total ?? 0) };
+        if (choice === "paid") return this.billPaidCash(draft);
         return this.repeat(draft);
       default:
         return this.repeat(draft);
@@ -571,7 +579,7 @@ export class Flow {
         const credit = ["udhaar", "udhar", "likh", "likho", "likhdo", "credit", "khata", "khate", "baad"].map(key);
         const paid = ["paid", "mil", "mile", "mila", "jama", "cash", "scan", "diye", "de", "done", "milale"].map(key);
         if (keys.some((k) => credit.includes(k))) return this.billCredit(draft);
-        if (keys.some((k) => paid.includes(k)) || isYes) return { type: "info", reply: R.billPaid(this.lang(), draft.bill?.total ?? 0) };
+        if (keys.some((k) => paid.includes(k)) || isYes) return this.billPaidCash(draft);
         if (isNo) return this.cancel();
         if (looksNew) return null;
         return this.repeat(draft);

@@ -103,7 +103,7 @@ describe("import API", () => {
     const prev = await t.post("/api/import/preview", { file_name: "munim-customers.csv", data: Buffer.from(customers).toString("base64") });
     expect(prev.body.kind).toBe("balances");
     expect(prev.body.totals.credit).toBe(1890);
-    expect(prev.body.existing).toHaveLength(5); // same names/phones as the seed shop
+    expect(prev.body.existing).toHaveLength(17); // same names/phones as the seed shop (5 + 12 regulars)
   });
 
   it("reads a khata photo through the photo reader, rate-limited", async () => {

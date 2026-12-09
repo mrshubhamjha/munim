@@ -9,6 +9,7 @@ import { sharedProvider, type CtxProvider } from "./demos";
 import { z } from "zod";
 import { parseImportFile, fileHash, ImportError, round2, IMPORT_FORMATS, type PhotoReader } from "./importer";
 import type { PayLinks } from "./paylinks";
+import { computeInsights } from "./insights";
 import { Razorpay, RazorpayError, verifyWebhook, type BillPayRow } from "./razorpay";
 import { payPagePath } from "./replies";
 import { RateLimiter } from "./ratelimit";
@@ -59,10 +60,18 @@ export function createApp(ledger: DB | CtxProvider, config: AppConfig = readConf
 
   /** A paid bill that was put on udhaar: record the payment against that customer (once). */
   const applyPaid = (row: BillPayRow) => {
-    if (!rzp || !rzp.claimApply(row.link_id) || !row.credited || !row.customer_id) return;
+    if (!rzp || !rzp.claimApply(row.link_id)) return;
     const ctx = provider.byKey?.(row.shop_key);
-    if (!ctx || !ctx.store.customer(row.customer_id)) return;
-    ctx.store.addEntry({ customer_id: row.customer_id, type: "payment", amount_paise: row.amount_paise, note: "Bill ka payment (Razorpay)", source: "manual", utr: row.payment_id });
+    if (!ctx) return;
+    if (row.credited && row.customer_id && ctx.store.customer(row.customer_id)) {
+      // Udhaar (a bill put on credit, or a WhatsApp reminder for money owed): record the payment.
+      ctx.store.addEntry({ customer_id: row.customer_id, type: "payment", amount_paise: row.amount_paise, note: row.kind === "due" ? "Reminder link se payment (Razorpay)" : "Bill ka payment (Razorpay)", source: "manual", utr: row.payment_id });
+    } else if (row.kind === "bill") {
+      // Paid on the spot: a UPI sale.
+      let items: { name: string; qty_text?: string | null; amount: number }[] | null = null;
+      try { items = row.items ? JSON.parse(row.items) : null; } catch { items = null; }
+      ctx.store.addSale({ amount_paise: row.amount_paise, method: "upi", items, customer_id: row.customer_id, source: "razorpay", ref: row.link_id });
+    }
   };
   const paidReply = (lang: string, name: string | null, paise: number) => {
     const amt = (paise / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 });
@@ -168,8 +177,41 @@ export function createApp(ledger: DB | CtxProvider, config: AppConfig = readConf
   // Which commit is running (Railway sets RAILWAY_GIT_COMMIT_SHA): `npm run live` compares it with GitHub.
   const commit = (process.env.RAILWAY_GIT_COMMIT_SHA || process.env.GIT_COMMIT || "").trim().slice(0, 7) || null;
   const startedAt = new Date().toISOString();
+  const swapPayUrl = (message: string, waLink: string, url: string) => {
+    const msg = message.replace(/https?:\/\/\S+/, url);
+    return { message: msg, wa_link: waLink ? waLink.replace(/\?text=.*$/, `?text=${encodeURIComponent(msg)}`) : "" };
+  };
+
+  /** WhatsApp reminders carry a Razorpay link for the amount owed; paying it records the payment. */
+  async function withDueLinks(req: express.Request, step: { type: string; [k: string]: unknown }) {
+    if (!rzp) return;
+    const { store } = provider.get(req);
+    const shop = store.shop();
+    const make = async (customerId: number, name: string, paise: number) => rzp.createBillLink({
+      shopKey: shopKey(req), amountPaise: paise, description: `${shop.name}: ${name} ka baaki udhaar`, customerId, customerName: name, shopName: shop.name, kind: "due",
+    });
+    try {
+      if (step.type === "reminder") {
+        const c = step.customer as { id: number; name: string; balance_paise: number };
+        if (c.balance_paise < 100) return;
+        const row = await make(c.id, c.name, c.balance_paise);
+        Object.assign(step, swapPayUrl(String(step.message), String(step.wa_link ?? ""), row.short_url), { pay_url: row.short_url, pay_link_id: row.link_id });
+      } else if (step.type === "bulk_reminder") {
+        const items = (step.items as { customer_id: number; name: string; balance_paise: number; message: string; wa_link: string }[]).slice(0, 25);
+        await Promise.all(items.map(async (it) => {
+          if (it.balance_paise < 100) return;
+          const row = await make(it.customer_id, it.name, it.balance_paise);
+          Object.assign(it, swapPayUrl(it.message, it.wa_link, row.short_url));
+        }));
+      }
+    } catch (e) {
+      console.warn(`[razorpay] reminder link failed: ${(e as Error).message}`);
+    }
+  }
+
   /** Bills get a Razorpay link (QR + WhatsApp); udhaar / "paise mil gaye" choices update it. */
   async function withRazorpay(req: express.Request, body: { choice?: unknown; draft?: { bill?: { pay_link_id?: string | null } | null } | null }, step: Awaited<ReturnType<ReturnType<typeof provider.get>["flow"]["handle"]>>) {
+    if (step.type === "reminder" || step.type === "bulk_reminder") return withDueLinks(req, step as unknown as { type: string });
     const prevLink = body.draft?.bill?.pay_link_id ?? null;
     if (prevLink && body.choice === "credit" && step.type === "saved") rzp!.markCredited(prevLink, shopKey(req), step.customer.id);
     if (prevLink && body.choice === "paid") void rzp!.cancel(prevLink);
@@ -181,7 +223,7 @@ export function createApp(ledger: DB | CtxProvider, config: AppConfig = readConf
       const row = await rzp!.createBillLink({
         shopKey: shopKey(req), amountPaise,
         description: `${shop.name}: ${step.bill.items.map((i) => `${i.qty_text ? `${i.qty_text} ` : ""}${i.name}`).join(", ")}`,
-        customerId: step.draft.customer_id ?? null, customerName: step.customer_name, shopName: shop.name,
+        customerId: step.draft.customer_id ?? null, customerName: step.customer_name, shopName: shop.name, items: step.bill.items,
       });
       const message = step.bill.message.replace(/https?:\/\/\S+/, row.short_url);
       const wa = step.bill.wa_link ? step.bill.wa_link.replace(/\?text=.*$/, `?text=${encodeURIComponent(message)}`) : "";
@@ -207,6 +249,15 @@ export function createApp(ledger: DB | CtxProvider, config: AppConfig = readConf
     });
   });
 
+  if (rzp) {
+    const sweep = setInterval(async () => {
+      for (const row of rzp.openLinks(20)) {
+        try { const r = await rzp.refresh(row.link_id); if (r?.status === "paid") applyPaid(r); } catch { /* next time */ }
+      }
+    }, 60_000);
+    sweep.unref();
+  }
+
   // Razorpay calls this when a payment link is paid (set the URL + secret in the Razorpay dashboard).
   app.post("/api/webhooks/razorpay", (req, res) => {
     if (!rzp) return res.status(501).json({ error: "Razorpay not set" });
@@ -225,6 +276,13 @@ export function createApp(ledger: DB | CtxProvider, config: AppConfig = readConf
       console.log(`[razorpay] bill paid: ${w.linkId}`);
     }
     res.json({ ok: true });
+  });
+
+  // Insights tab: sales, udhaar and recovery over time (range = 30 or 90 days).
+  app.get("/api/insights", (req, res) => {
+    const { db, store } = provider.get(req);
+    const range = Number(req.query.days) || 90;
+    res.json(computeInsights(db, store.customers(), range));
   });
 
   app.get("/api/health", (_req, res) => {
@@ -326,10 +384,14 @@ export function createApp(ledger: DB | CtxProvider, config: AppConfig = readConf
     res.status(r.ok ? 200 : 409).json(r);
   });
 
-  app.post("/api/reminders", (req, res) => {
-    const { flow } = provider.get(req);
-    flow.setOrigin(originOf(req));
-    res.json(flow.sendReminder(Number(req.body?.customer_id)));
+  app.post("/api/reminders", async (req, res, next) => {
+    try {
+      const { flow } = provider.get(req);
+      flow.setOrigin(originOf(req));
+      const step = flow.sendReminder(Number(req.body?.customer_id));
+      await withDueLinks(req, step as unknown as { type: string });
+      res.json(step);
+    } catch (e) { next(e); }
   });
 
   // Natural voice replies through Sarvam AI. 501 without a key: the browser voice is used.
@@ -467,11 +529,15 @@ export function createApp(ledger: DB | CtxProvider, config: AppConfig = readConf
   });
 
   // Bulk reminders (same as saying "sabko reminder bhejo"). Optional `min` rupees.
-  app.post("/api/reminders/all", (req, res) => {
+  app.post("/api/reminders/all", async (req, res, next) => {
+    try {
     const { flow } = provider.get(req);
     const min = Number(req.body?.min);
     flow.setOrigin(originOf(req));
-    res.json(flow.remindAll(Number.isFinite(min) && min > 0 ? min : null));
+    const step = flow.remindAll(Number.isFinite(min) && min > 0 ? min : null);
+    await withDueLinks(req, step as unknown as { type: string });
+    res.json(step);
+    } catch (e) { next(e); }
   });
 
   // Activity since a UTC timestamp (the client sends its local midnight).

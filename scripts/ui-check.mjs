@@ -70,7 +70,7 @@ async function startServer(port, env) {
   if (!(await portFree(port))) throw new Error(`port ${port} is busy (a leftover server?)`);
   const db = path.join(os.tmpdir(), `munim-ui-${port}-${Date.now()}.db`);
   // Empty values block the server's .env loader, so test runs never use real keys.
-  const noKeys = { WISPR_API_KEY: "", SARVAM_API_KEY: "", LLM_API_KEY: "", GEMINI_API_KEY: "", SARVAM_SPEAKER: "", DEMO_MODE: "", ALLOW_DEMO: "1" };
+  const noKeys = { WISPR_API_KEY: "", SARVAM_API_KEY: "", LLM_API_KEY: "", GEMINI_API_KEY: "", RAZORPAY_KEY_ID: "", RAZORPAY_KEY_SECRET: "", RAZORPAY_WEBHOOK_SECRET: "", SARVAM_SPEAKER: "", DEMO_MODE: "", ALLOW_DEMO: "1" };
   const p = spawn(process.execPath, ["server/dist/index.js"], { env: { ...process.env, ...noKeys, PORT: String(port), DB_PATH: db, ...env }, stdio: "pipe" });
   children.add(p);
   p.on("exit", () => children.delete(p));

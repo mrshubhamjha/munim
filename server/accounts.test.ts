@@ -150,7 +150,7 @@ describe("login over HTTP", () => {
     const demo = await a("/api/state");
     expect(demo.body.account).toBeNull();
     expect(demo.body.private_demo).toBe(true);
-    expect(demo.body.totals.customer_count).toBe(5);
+    expect(demo.body.totals.customer_count).toBe(17);
 
     const first = await login(a, "9820144321");
     expect(first.new_shop).toBe(true);
@@ -203,7 +203,7 @@ describe("login over HTTP", () => {
     const demo = await d("/api/state");
     expect(demo.status).toBe(200);
     expect(demo.body).toMatchObject({ account: null, private_demo: true });
-    expect(demo.body.totals.customer_count).toBe(5);
+    expect(demo.body.totals.customer_count).toBe(17);
     await d("/api/auth/logout", {});
     expect((await d("/api/state")).status).toBe(401);
     await login(d, "9876543210"); // logging in from the demo opens the real shop

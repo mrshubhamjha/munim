@@ -1,5 +1,6 @@
 import Database from "better-sqlite3";
 import fs from "node:fs";
+import { seedHistory } from "./demoHistory";
 import path from "node:path";
 
 export const DB_PATH = process.env.DB_PATH || path.resolve(process.cwd(), "data", "munim.db");
@@ -35,6 +36,12 @@ CREATE TABLE IF NOT EXISTS imports (
   customers_created INTEGER DEFAULT 0, entries_created INTEGER DEFAULT 0,
   undone_at TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP
 );
+CREATE TABLE IF NOT EXISTS sales (
+  id INTEGER PRIMARY KEY, customer_id INTEGER REFERENCES customers(id),
+  amount_paise INTEGER NOT NULL, method TEXT CHECK (method IN ('cash','upi')),
+  items TEXT, source TEXT, ref TEXT, deleted_at TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS sales_created ON sales(created_at);
 CREATE TABLE IF NOT EXISTS reminders (
   id INTEGER PRIMARY KEY, customer_id INTEGER REFERENCES customers(id),
   amount_paise INTEGER, message TEXT, wa_link TEXT, upi_link TEXT,
@@ -114,13 +121,15 @@ export function seed(db: DB): void {
         db.prepare("INSERT INTO customer_aliases (customer_id, kind, value) VALUES (?, 'upi_payer', 'R KUMAR')").run(cid);
       }
     }
+    // Three months of shop history (sales, settled udhaar) for Insights; today's balances stay as above.
+    seedHistory(db, shopId);
   });
   tx();
 }
 
 export function resetDemo(db: DB): void {
   db.transaction(() => {
-    db.exec(`DELETE FROM reminders; DELETE FROM entries; DELETE FROM customer_aliases;
+    db.exec(`DELETE FROM reminders; DELETE FROM sales; DELETE FROM entries; DELETE FROM customer_aliases;
              DELETE FROM voice_commands; DELETE FROM customers; DELETE FROM imports; DELETE FROM shops;`);
   })();
   seed(db);
