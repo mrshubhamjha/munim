@@ -10,6 +10,7 @@ import { z } from "zod";
 import { parseImportFile, fileHash, ImportError, round2, IMPORT_FORMATS, type PhotoReader } from "./importer";
 import type { PayLinks } from "./paylinks";
 import { computeInsights } from "./insights";
+import { bridgeFromEnv, pressShortcut, isLocal } from "./wisprBridge";
 import { addSampleHistory, removeSampleHistory, hasSampleHistory } from "./demoHistory";
 import { Razorpay, RazorpayError, verifyWebhook, type BillPayRow } from "./razorpay";
 import { payPagePath } from "./replies";
@@ -56,6 +57,7 @@ export function createApp(ledger: DB | CtxProvider, config: AppConfig = readConf
   const ttsLimit = new RateLimiter((config.perMinute ?? 20) * 2, (config.perDay ?? 1000) * 2);
   const ttsCache = new AudioCache();
   const accounts = provider instanceof AccountProvider ? provider.accounts : null;
+  const wisprBridge = bridgeFromEnv();
   const rzp = opts.razorpay ?? null;
   const shopKey = (req: express.Request) => provider.keyOf?.(req) ?? "shared";
 
@@ -340,6 +342,14 @@ export function createApp(ledger: DB | CtxProvider, config: AppConfig = readConf
     res.json({ ok: true });
   });
 
+  // Hands-free "Wispr … done": press Wispr Flow's hands-free shortcut on this Mac (local only).
+  app.post("/api/wispr/toggle", async (req, res) => {
+    if (!wisprBridge || !isLocal(req.socket.remoteAddress)) return res.status(404).json({ error: "Wispr bridge sirf Mac par local Munim mein chalta hai." });
+    const r = await pressShortcut(wisprBridge.script);
+    if (!r.ok) return res.status(500).json({ error: r.error });
+    res.json({ ok: true });
+  });
+
   // "Demo data daalein / hatayein": three months of sample history for this shop (for showing Insights).
   app.post("/api/sample-data", (req, res) => {
     const { db } = provider.get(req);
@@ -368,6 +378,7 @@ export function createApp(ledger: DB | CtxProvider, config: AppConfig = readConf
       photo_engine: opts.photo ? opts.photoEngine ?? null : null,
       razorpay: rzp ? { test_mode: rzp.testMode } : null,
       sample_data: hasSampleHistory(provider.get(req).db),
+      wispr_bridge: !!wisprBridge && isLocal(req.socket.remoteAddress),
       private_demo: provider.mode === "per_visitor" && !accountOf(req),
       account: accountOf(req) ? { phone: accountOf(req)!.phone } : null,
       login: accounts ? { otp_mode: accounts.otpMode } : null,

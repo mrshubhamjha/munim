@@ -756,3 +756,4 @@ form.field { display: flex; flex-direction: column; gap: 10px; }
 .billp-tick { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: var(--payment); color: var(--brand-ink); font-size: 22px; font-weight: 800; }
 .billp-foot { margin-top: auto; font-size: 13px; color: var(--muted); font-weight: 700; }
 .billp-foot span { color: var(--brand); }
+.wispr-live { color: var(--credit); font-family: var(--sans); font-style: normal; font-weight: 700; font-size: 16px; }

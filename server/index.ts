@@ -49,6 +49,7 @@ app.listen(port, () => {
   console.log(`  voice:    ${config.sarvamKey ? `Sarvam ${config.sarvamModel}` : "Browser voice (Sarvam key not set)"}`);
   console.log(`  parser:   rules${config.llmKey ? ` + LLM (${config.llmModel})` : " only (LLM key not set)"}`);
   console.log(`  login:    ${allowDemo ? "optional (demo without login)" : "required"}, mobile + OTP (${otpSender.mode === "sms" ? "SMS via MSG91" : "TEST MODE: code shown on screen, set OTP_PROVIDER=msg91 for real SMS"})`);
+  console.log(`  wispr:    ${process.env.WISPR_BRIDGE_KEYS ? `hands-free bridge on (${process.env.WISPR_BRIDGE_KEYS}): say "Wispr … done" (this Mac only)` : "Wispr Flow app via the text box (set WISPR_BRIDGE_KEYS for hands-free 'Wispr … done')"}`);
   console.log(`  bills:    ${razorpay ? `Razorpay payment links (${razorpay.testMode ? "TEST mode" : "LIVE"})${rzpCfg?.webhookSecret ? " + webhook" : ", no webhook secret (status checks only)"}` : "shop UPI QR (Razorpay keys not set)"}`);
   console.log(`  import:   PDF, Excel, CSV, Tally XML, contacts${photo ? ` + khata photos (${visionModel})` : " (khata photos need GEMINI_API_KEY or LLM_API_KEY)"}`);
 });

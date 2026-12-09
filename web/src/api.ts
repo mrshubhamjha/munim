@@ -21,6 +21,8 @@ export interface AppState {
   razorpay?: { test_mode: boolean } | null;
   /** This shop has the 3-month sample history (for Insights). */
   sample_data?: boolean;
+  /** Munim runs on this Mac with the Wispr Flow bridge: hands-free "Wispr … done". */
+  wispr_bridge?: boolean;
   /** True on the public link: this visitor has a private copy of the demo shop. */
   private_demo?: boolean;
   /** The logged-in shop owner, or null on the demo. */

@@ -19,3 +19,21 @@ const STOP = /^(band\s*(karo|kar\s*do|ho\s*jao)?|bas(\s*karo)?|ruk\s*jao|so\s*ja
 export function isStopPhrase(command: string): boolean {
   return STOP.test(command.trim());
 }
+
+// "Wispr" as recognisers write it: starts the Wispr Flow app (local Mac bridge).
+const WISPR = /^\s*(?:hey\s+|ok\s+)?(wispr|whisper|wisper|visper|vispar|wisp|व्हिस्पर|विस्पर)(?=[\s,.!?:।-]|$)[\s,.!?:।-]*/iu;
+/** The rest of the sentence after "Wispr", or null if it doesn't start with "Wispr". */
+export function stripWispr(text: string): string | null {
+  const m = text.match(WISPR);
+  return m ? text.slice(m[0].length).trim() : null;
+}
+
+// "done" / "ho gaya" / "bas" at the end: stop Wispr Flow (it then types the sentence).
+const DONE = /(?:^|[\s,.!?।-])(done|dun|don|ho\s*gaya|hogaya|bas|khatam|हो\s*गया|बस|डन)[\s.!?।]*$/iu;
+export function endsWithDone(text: string): boolean {
+  return DONE.test(text.trim());
+}
+/** The sentence without a trailing "done" (Wispr Flow types it too). */
+export function stripDone(text: string): string {
+  return text.trim().replace(DONE, "").replace(/[\s,]+$/, "").trim();
+}
