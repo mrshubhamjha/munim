@@ -206,6 +206,8 @@ The APK loads the Munim server at `MUNIM_SERVER_URL`, so the phone must be able 
 
 ## Deploying (optional)
 
+**Check and deploy the live site from this folder:** `npm run live` shows which commit the live site runs and whether it is the latest; `npm run deploy` pushes to GitHub (Railway auto-deploys `main`) and waits until the new build is live; `npm run redeploy` rebuilds via the Railway CLI.
+
 Deploy the same `Dockerfile` to Railway, Render or Fly.io. The app reads `PORT` from the environment. Set `WISPR_API_KEY` (and `LLM_API_KEY`) as platform variables, never in the repo. If you attach a volume at `/app/data`, entries survive redeploys; without one, the demo data is re-seeded. `/api/health` is available for health checks. Wispr and LLM calls are rate-limited, and when the limit is hit the app falls back to browser speech and the rules-only parser.
 
 ## License
