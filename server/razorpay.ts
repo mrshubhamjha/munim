@@ -27,6 +27,9 @@ export interface BillPayRow {
   items: string | null;
   /** "bill" (a sale) or "due" (a reminder for udhaar already owed). */
   kind: "bill" | "due";
+  shop_name: string | null;
+  /** For a reminder: the unpaid udhaar entries (JSON), shown on the customer's pay page. */
+  details: string | null;
 }
 
 export class RazorpayError extends Error {
@@ -64,6 +67,8 @@ export class Razorpay {
     const cols = (this.db.prepare("PRAGMA table_info(bill_pay)").all() as { name: string }[]).map((c) => c.name);
     if (!cols.includes("items")) this.db.exec("ALTER TABLE bill_pay ADD COLUMN items TEXT");
     if (!cols.includes("kind")) this.db.exec("ALTER TABLE bill_pay ADD COLUMN kind TEXT NOT NULL DEFAULT 'bill'");
+    if (!cols.includes("shop_name")) this.db.exec("ALTER TABLE bill_pay ADD COLUMN shop_name TEXT");
+    if (!cols.includes("details")) this.db.exec("ALTER TABLE bill_pay ADD COLUMN details TEXT");
   }
 
   get testMode(): boolean { return this.cfg.keyId.startsWith("rzp_test_"); }
@@ -87,7 +92,7 @@ export class Razorpay {
   }
 
   /** A payment link for one bill. */
-  async createBillLink(input: { shopKey: string; amountPaise: number; description: string; customerId: number | null; customerName: string | null; shopName: string; items?: unknown[] | null; kind?: "bill" | "due" }): Promise<BillPayRow> {
+  async createBillLink(input: { shopKey: string; amountPaise: number; description: string; customerId: number | null; customerName: string | null; shopName: string; items?: unknown[] | null; kind?: "bill" | "due"; details?: unknown[] | null }): Promise<BillPayRow> {
     if (!Number.isInteger(input.amountPaise) || input.amountPaise < 100) throw new RazorpayError("Amount kam se kam ₹1 hona chahiye.", 400);
     const ref = `munim-${crypto.randomBytes(6).toString("hex")}`;
     const link = await this.call<{ id: string; short_url: string }>("POST", "/payment_links", {
@@ -100,8 +105,8 @@ export class Razorpay {
       notes: { shop: input.shopName.slice(0, 200), customer: (input.customerName ?? "").slice(0, 200) },
     });
     const kind = input.kind ?? "bill";
-    this.db.prepare("INSERT INTO bill_pay (link_id, shop_key, amount_paise, short_url, customer_id, customer_name, created_at, items, kind, credited) VALUES (?,?,?,?,?,?,?,?,?,?)")
-      .run(link.id, input.shopKey, input.amountPaise, link.short_url, input.customerId, input.customerName, this.now(), input.items ? JSON.stringify(input.items) : null, kind, kind === "due" ? 1 : 0);
+    this.db.prepare("INSERT INTO bill_pay (link_id, shop_key, amount_paise, short_url, customer_id, customer_name, created_at, items, kind, credited, shop_name, details) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)")
+      .run(link.id, input.shopKey, input.amountPaise, link.short_url, input.customerId, input.customerName, this.now(), input.items ? JSON.stringify(input.items) : null, kind, kind === "due" ? 1 : 0, input.shopName, input.details ? JSON.stringify(input.details) : null);
     return this.row(link.id)!;
   }
 

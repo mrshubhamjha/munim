@@ -99,7 +99,7 @@ export function createApp(ledger: DB | CtxProvider, config: AppConfig = readConf
   // Login required (no demo): every shop API needs a session. Login, health and the customer pay links stay open.
   if (provider instanceof AccountProvider && provider.requireLogin) {
     app.use("/api", (req, res, next) => {
-      if (accountOf(req) || isDemo(req) || req.path.startsWith("/auth/") || req.path.startsWith("/webhooks/") || req.path === "/health") return next();
+      if (accountOf(req) || isDemo(req) || req.path.startsWith("/auth/") || req.path.startsWith("/webhooks/") || req.path.startsWith("/pay/") || req.path === "/health") return next();
       res.status(401).json({ error: "Pehle login karein.", login: { otp_mode: provider.accounts.otpMode } });
     });
   }
@@ -114,6 +114,13 @@ export function createApp(ledger: DB | CtxProvider, config: AppConfig = readConf
       flow.setShortener(shorten);
     }
     next();
+  });
+
+  // Munim's page for a Razorpay bill or reminder (from WhatsApp).
+  app.get("/r/:id", (req, res) => {
+    const id = String(req.params.id);
+    if (!/^[A-Za-z0-9]{6,40}$/.test(id)) return res.status(404).type("text/plain").send("Yeh link sahi nahi hai.");
+    res.redirect(302, `/#/bill?id=${id}`);
   });
 
   // Short pay link from a WhatsApp message → the pay page (amount, QR, UPI button).
@@ -184,6 +191,20 @@ export function createApp(ledger: DB | CtxProvider, config: AppConfig = readConf
   // Which commit is running (Railway sets RAILWAY_GIT_COMMIT_SHA): `npm run live` compares it with GitHub.
   const commit = (process.env.RAILWAY_GIT_COMMIT_SHA || process.env.GIT_COMMIT || "").trim().slice(0, 7) || null;
   const startedAt = new Date().toISOString();
+  /** Munim's own page for a Razorpay link (bill items or pending udhaar, QR, Pay button). */
+  const billPageUrl = (req: express.Request, linkId: string) => `${originOf(req)}/r/${encodeURIComponent(linkId.replace(/^plink_/, ""))}`;
+  /** The credit entries that make up what's owed now (newest first, oldest paid off first). */
+  const unpaidCredits = (entries: { type: string; amount_paise: number; note: string | null; created_at: string; deleted_at: string | null }[], owed: number) => {
+    const out: { date: string; note: string | null; amount: number }[] = [];
+    let left = owed;
+    for (const e of entries.filter((x) => x.type === "credit" && !x.deleted_at)) {
+      if (left <= 0) break;
+      const part = Math.min(e.amount_paise, left);
+      out.push({ date: e.created_at, note: e.note, amount: part / 100 });
+      left -= part;
+    }
+    return out.slice(0, 12);
+  };
   const swapPayUrl = (message: string, waLink: string, url: string) => {
     const msg = message.replace(/https?:\/\/\S+/, url);
     return { message: msg, wa_link: waLink ? waLink.replace(/\?text=.*$/, `?text=${encodeURIComponent(msg)}`) : "" };
@@ -196,19 +217,20 @@ export function createApp(ledger: DB | CtxProvider, config: AppConfig = readConf
     const shop = store.shop();
     const make = async (customerId: number, name: string, paise: number) => rzp.createBillLink({
       shopKey: shopKey(req), amountPaise: paise, description: `${shop.name}: ${name} ka baaki udhaar`, customerId, customerName: name, shopName: shop.name, kind: "due",
+      details: unpaidCredits(store.entriesFor(customerId), paise),
     });
     try {
       if (step.type === "reminder") {
         const c = step.customer as { id: number; name: string; balance_paise: number };
         if (c.balance_paise < 100) return;
         const row = await make(c.id, c.name, c.balance_paise);
-        Object.assign(step, swapPayUrl(String(step.message), String(step.wa_link ?? ""), row.short_url), { pay_url: row.short_url, pay_link_id: row.link_id });
+        Object.assign(step, swapPayUrl(String(step.message), String(step.wa_link ?? ""), billPageUrl(req, row.link_id)), { pay_url: row.short_url, pay_link_id: row.link_id });
       } else if (step.type === "bulk_reminder") {
         const items = (step.items as { customer_id: number; name: string; balance_paise: number; message: string; wa_link: string }[]).slice(0, 25);
         await Promise.all(items.map(async (it) => {
           if (it.balance_paise < 100) return;
           const row = await make(it.customer_id, it.name, it.balance_paise);
-          Object.assign(it, swapPayUrl(it.message, it.wa_link, row.short_url));
+          Object.assign(it, swapPayUrl(it.message, it.wa_link, billPageUrl(req, row.link_id)));
         }));
       }
     } catch (e) {
@@ -232,7 +254,7 @@ export function createApp(ledger: DB | CtxProvider, config: AppConfig = readConf
         description: `${shop.name}: ${step.bill.items.map((i) => `${i.qty_text ? `${i.qty_text} ` : ""}${i.name}`).join(", ")}`,
         customerId: step.draft.customer_id ?? null, customerName: step.customer_name, shopName: shop.name, items: step.bill.items,
       });
-      const message = step.bill.message.replace(/https?:\/\/\S+/, row.short_url);
+      const message = step.bill.message.replace(/https?:\/\/\S+/, billPageUrl(req, row.link_id));
       const wa = step.bill.wa_link ? step.bill.wa_link.replace(/\?text=.*$/, `?text=${encodeURIComponent(message)}`) : "";
       const bill = { ...step.bill, pay_link_id: row.link_id, pay_url: row.short_url, message, wa_link: wa };
       step.bill = bill;
@@ -264,6 +286,22 @@ export function createApp(ledger: DB | CtxProvider, config: AppConfig = readConf
     }, 60_000);
     sweep.unref();
   }
+
+  // The customer's page for a Razorpay link (no login: the link id is the key). Also checks payment status.
+  app.get("/api/pay/:id", async (req, res) => {
+    if (!rzp) return res.status(404).json({ error: "not found" });
+    const id = String(req.params.id).startsWith("plink_") ? String(req.params.id) : `plink_${req.params.id}`;
+    let row = rzp.row(id);
+    if (!row) return res.status(404).json({ error: "Yeh link purana ya galat hai." });
+    try { row = (await rzp.refresh(row.link_id)) ?? row; } catch { /* show what we have */ }
+    if (row.status === "paid") applyPaid(row);
+    const parse = (x: string | null) => { try { return x ? JSON.parse(x) : null; } catch { return null; } };
+    res.json({
+      kind: row.kind, status: row.status, shop_name: row.shop_name, customer_name: row.customer_name,
+      amount_paise: row.amount_paise, items: parse(row.items), entries: parse(row.details), pay_url: row.short_url,
+      test_mode: rzp.testMode, paid_at: row.paid_at,
+    });
+  });
 
   // Payments that came in since the app last looked (reminder links paid on WhatsApp, bills): the app shows a notice.
   app.get("/api/payments/online", (req, res) => {

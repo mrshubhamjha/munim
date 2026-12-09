@@ -466,7 +466,9 @@ html[data-theme="light"] {
 }
 .viz { gap: 16px; }
 .viz.refetching .viz-grid-cards, .viz.refetching .viz-tiles { opacity: 0.55; transition: opacity 0.2s; }
-.viz-filters { display: flex; gap: 8px; }
+.viz-filters { display: flex; gap: 8px; align-items: center; }
+.viz-demo { margin-left: auto; border: 1px dashed var(--border); background: transparent; color: var(--muted); font-size: 13px; font-weight: 600; padding: 6px 12px; border-radius: 999px; white-space: nowrap; }
+.viz-demo:hover { color: var(--text); border-color: var(--text); }
 .viz-range { position: relative; }
 .viz-range-btn { display: inline-flex; align-items: center; gap: 8px; border: 1px solid var(--border); background: transparent; color: var(--text); padding: 9px 14px; border-radius: 999px; font-weight: 600; font-size: 15px; }
 .viz-range-btn:hover, .viz-range-btn[aria-expanded="true"] { border-color: var(--text); }
@@ -730,3 +732,27 @@ form.field { display: flex; flex-direction: column; gap: 10px; }
 .paid-toast { display: grid; grid-template-columns: auto 1fr auto; gap: 10px; align-items: center; padding: 12px 12px 12px 14px; background: var(--surface); border: 1px solid var(--border); border-left: 3px solid var(--payment); box-shadow: 0 14px 40px rgba(0,0,0,0.35); font-size: 15px; font-weight: 600; animation: dlg-up 0.2s ease-out; }
 .paid-tick { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: var(--payment); color: var(--brand-ink); font-weight: 800; }
 .paid-toast button { border: 0; background: none; color: var(--muted); font-size: 16px; padding: 4px 6px; }
+
+/* Customer's bill / reminder page (from WhatsApp) */
+.billp { max-width: 480px; margin: 0 auto; min-height: 100dvh; padding: max(24px, env(safe-area-inset-top)) 20px 32px; display: flex; flex-direction: column; gap: 16px; }
+.billp-shop { margin: 0; font-size: 14px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.12em; color: var(--muted); }
+.billp-title { margin: 4px 0 0; font-size: 34px; font-weight: 700; letter-spacing: -0.035em; line-height: 1.08; }
+.billp-test { margin: 8px 0 0; display: inline-block; font-size: 12px; font-weight: 700; color: var(--warn); border: 1px solid currentColor; padding: 2px 8px; border-radius: 999px; }
+.billp-list { border-top: 1.5px solid var(--text); }
+.billp-row { display: flex; justify-content: space-between; gap: 12px; padding: 11px 0; border-bottom: 1px solid var(--border); font-size: 16px; }
+.billp-row > span:last-child { font-variant-numeric: tabular-nums; font-weight: 600; }
+.billp-qty, .billp-date { color: var(--muted); }
+.billp-date { display: inline-block; min-width: 54px; font-size: 14px; }
+.billp-total { border-bottom: 0; font-size: 22px; font-weight: 800; padding-top: 14px; }
+.billp-pay { display: flex; justify-content: space-between; align-items: center; min-height: 60px; padding: 0 22px; background: var(--brand); color: var(--brand-ink); font-size: 20px; font-weight: 800; text-decoration: none; }
+.billp-muted { margin: -6px 0 0; color: var(--muted); font-size: 14px; }
+.billp-qr { margin: 8px 0 0; display: grid; justify-items: center; gap: 8px; }
+.billp-qr img { width: 200px; height: 200px; background: #fff; padding: 8px; border-radius: 4px; }
+.billp-qr figcaption { font-size: 13px; color: var(--muted); }
+.billp-wait { margin: 0; text-align: center; font-family: var(--serif); font-style: italic; font-size: 17px; color: var(--muted); }
+.billp-paid { display: grid; grid-template-columns: auto 1fr; gap: 14px; align-items: center; padding: 18px; border: 1px solid var(--border); border-left: 3px solid var(--payment); }
+.billp-paid b { font-size: 22px; letter-spacing: -0.02em; }
+.billp-paid p { margin: 4px 0 0; color: var(--muted); font-size: 14px; }
+.billp-tick { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: var(--payment); color: var(--brand-ink); font-size: 22px; font-weight: 800; }
+.billp-foot { margin-top: auto; font-size: 13px; color: var(--muted); font-weight: 700; }
+.billp-foot span { color: var(--brand); }

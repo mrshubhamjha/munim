@@ -84,8 +84,9 @@ describe("bills with Razorpay", () => {
     expect(r.body.draft.bill.pay_link_id).toBe("plink_1");
     expect(fake.seen[0].auth).toBe("Basic " + Buffer.from("rzp_test_abc:sec").toString("base64"));
     expect((fake.seen[0].body as { amount: number }).amount).toBe(8000);
-    expect(r.body.bill.message).toContain("https://rzp.io/rzp/plink_1");
-    if (r.body.bill.wa_link) expect(decodeURIComponent(r.body.bill.wa_link)).toContain("https://rzp.io/rzp/plink_1");
+    // WhatsApp gets Munim's own page (items, QR, Pay), which leads to Razorpay.
+    expect(r.body.bill.message).toMatch(/http:\/\/127\.0\.0\.1:\d+\/r\/1\b/);
+    if (r.body.bill.wa_link) expect(decodeURIComponent(r.body.bill.wa_link)).toMatch(/\/r\/1\b/);
   });
 
   it("status check: created, then paid via Razorpay (no webhook needed)", async () => {
@@ -167,8 +168,9 @@ describe("Razorpay sales and reminders", () => {
     const r = await post("/api/reminders", { customer_id: ramesh.id });
     expect(r.body.type).toBe("reminder");
     expect(r.body.pay_url).toMatch(/^https:\/\/rzp\.io\//);
-    expect(r.body.message).toContain(r.body.pay_url);
-    expect(decodeURIComponent(r.body.wa_link)).toContain(r.body.pay_url);
+    const page = r.body.message.match(/http:\/\/\S+\/r\/\w+/)?.[0];
+    expect(page).toBeTruthy();
+    expect(decodeURIComponent(r.body.wa_link)).toContain(page);
     expect((fake.seen.at(-1)!.body as { amount: number }).amount).toBe(ramesh.balance_paise);
     const body = paidHook(r.body.pay_link_id, "pay_R1");
     await post("/api/webhooks/razorpay", body, { "x-razorpay-signature": sign(body) });
@@ -188,8 +190,40 @@ describe("Razorpay sales and reminders", () => {
     const fake = fakeRzp(); const { post } = await start(fake);
     const r = await post("/api/command", { text: "Sabko reminder bhejo" });
     expect(r.body.type).toBe("bulk_reminder");
-    const links = r.body.items.map((i: { message: string }) => i.message.match(/https:\/\/rzp\.io\/rzp\/\S+/)?.[0]);
+    const links = r.body.items.map((i: { message: string }) => i.message.match(/http:\/\/\S+\/r\/\w+/)?.[0]);
     expect(links.every(Boolean)).toBe(true);
     expect(new Set(links).size).toBe(links.length);
+  });
+});
+
+describe("customer's page for a Razorpay bill or reminder", () => {
+  it("opens without login and shows items (bill) or pending udhaar (reminder), then Paid", async () => {
+    const fake = fakeRzp(); const { post, get } = await start(fake);
+    const bill = await post("/api/command", { text: "Ramesh ko adha kilo kanda 30 rupaye, ek kilo tamatar 50 rupaye, bill banao" });
+    const id = bill.body.bill.pay_link_id.replace("plink_", "");
+    const page = await get(`/api/pay/${id}`);
+    expect(page.status).toBe(200);
+    expect(page.body).toMatchObject({ kind: "bill", status: "created", shop_name: "Sharma Kirana Store", customer_name: "Ramesh", amount_paise: 8000, pay_url: "https://rzp.io/rzp/plink_1" });
+    expect(page.body.items.map((i: { name: string }) => i.name)).toEqual(["Kanda", "Tamatar"]);
+
+    const ramesh = (await get("/api/customers")).body.find((c: { name: string }) => c.name === "Ramesh");
+    const rem = await post("/api/reminders", { customer_id: ramesh.id });
+    const due = await get(`/api/pay/${rem.body.pay_link_id}`);
+    expect(due.body.kind).toBe("due");
+    expect(due.body.entries.reduce((s: number, e: { amount: number }) => s + e.amount, 0)).toBe(ramesh.balance_paise / 100);
+
+    fake.pay("plink_1");
+    await new Promise((r) => setTimeout(r, 3100));
+    expect((await get(`/api/pay/${id}`)).body.status).toBe("paid");
+    expect((await get("/api/pay/nope")).status).toBe(404);
+  });
+
+  it("/r/<id> opens the page; junk ids are refused", async () => {
+    await start(fakeRzp());
+    const base = (server!.address() as AddressInfo).port;
+    const ok = await fetch(`http://127.0.0.1:${base}/r/UA3Pa12345`, { redirect: "manual" });
+    expect(ok.status).toBe(302);
+    expect(ok.headers.get("location")).toBe("/#/bill?id=UA3Pa12345");
+    expect((await fetch(`http://127.0.0.1:${base}/r/<script>`, { redirect: "manual" })).status).toBe(404);
   });
 });

@@ -7,6 +7,7 @@ import { Payments } from "./screens/Payments";
 import { Settings } from "./screens/Settings";
 import { ImportExport } from "./screens/ImportExport";
 import { Pay } from "./screens/Pay";
+import { BillPage } from "./screens/BillPage";
 import { Login } from "./screens/Login";
 import { Insights } from "./screens/Insights";
 import { setServerTts, speak } from "./voice";
@@ -114,6 +115,7 @@ export function App() {
 
   // The customer-facing pay page needs nothing from the shop.
   if (/^#\/pay(\?|$)/.test(location.hash)) return <Pay />;
+  if (/^#\/bill(\?|$)/.test(location.hash)) return <BillPage />;
 
   // No demo: until the shop owner logs in, only the login screen is shown.
   if (needLogin) return <Login account={null} refresh={refresh} standalone />;

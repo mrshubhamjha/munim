@@ -426,14 +426,14 @@ export function Insights({ state, refresh }: { state: AppState; refresh: () => P
     <>
       <header className="topbar"><h1>Insights</h1><HeaderActions state={state} refresh={refresh} /></header>
       <main className={`content viz${loading ? " refetching" : ""}`}>
-        <div className="viz-filters"><DateRange value={range} onChange={pick} /></div>
+        <div className="viz-filters">
+          <DateRange value={range} onChange={pick} />
+          {!state.sample_data && (
+            <button className="viz-demo" title="Dikhane ke liye 3 mahine ka sample data (asli entries nahi badlengi)"
+              onClick={async () => { try { await api.post("/api/sample-data", { action: "add" }); await refresh(); } catch { setErr("Demo data nahi jud paya. Dobara koshish karein."); } }}>+ Demo data</button>
+          )}
+        </div>
 
-        {!state.sample_data && data.days.filter((d) => d.sales > 0).length < 14 && (
-          <div className="notice viz-sample">
-            <span>Abhi data kam hai. Bolkar entries aur bill banaiye, graphs apne aap bharenge. Dikhane ke liye 3 mahine ka demo data bhi daal sakte hain.</span>
-            <button className="btn primary" onClick={async () => { try { await api.post("/api/sample-data", { action: "add" }); await refresh(); } catch { setErr("Demo data nahi jud paya. Dobara koshish karein."); } }}>Demo data daalein</button>
-          </div>
-        )}
 
         <div className="viz-tiles">
           <div className="viz-tile hero">
