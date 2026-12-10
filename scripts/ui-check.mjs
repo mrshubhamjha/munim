@@ -235,13 +235,13 @@ const phone = { viewport: { width: 412, height: 915 }, deviceScaleFactor: 2, isM
   check("same UTR ignored", true);
 
   await page.goto(`${base}/#/settings`);
-  await page.getByText("Reply language", { exact: false }).first().waitFor();
+  await page.locator(".st-section").first().waitFor();
   await shot(page, "13-settings");
-  check("settings hides the speech engine without a Wispr key", !(await page.getByText("Speech engine").count()));
+  check("settings hides the speech engine without a Wispr key", !(await page.getByText("Mic ki speech engine").count()));
 
   // Import from Khatabook: upload the (fake) Customer List Report PDF, preview, import, undo.
   const totalBefore = (await (await page.request.get(`${base}/api/state`)).json()).totals.total_paise;
-  await page.getByRole("button", { name: /Import \/ .*Export/ }).click();
+  await page.locator(".st-row", { hasText: "Import / Export" }).getByRole("button").click();
   await page.locator('input[aria-label="Import file"]').setInputFiles(path.resolve("server/importer/fixtures/khatabook-sample.pdf"));
   await page.locator('[aria-label="Import preview"]').waitFor({ timeout: 15000 });
   await shot(page, "21-import-preview", true);
