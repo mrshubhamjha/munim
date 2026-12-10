@@ -19,7 +19,8 @@
     "ui-check": "node scripts/ui-check.mjs",
     "live": "sh scripts/deploy.sh status",
     "deploy": "sh scripts/deploy.sh deploy",
-    "redeploy": "sh scripts/deploy.sh redeploy"
+    "redeploy": "sh scripts/deploy.sh redeploy",
+    "apk": "sh scripts/apk.sh"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.14.0",
