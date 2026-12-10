@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Section, Row, Switch, Choice, More, Status } from "./ui";
+import { clearCachedData } from "../offline";
 import { api, type AppState } from "../api";
 import { go } from "../App";
 import { getAutoListen, isNative, setAutoListen } from "../native";
@@ -138,6 +139,7 @@ export function Settings({ state, refresh }: { state: AppState; refresh: () => P
   const logout = async () => {
     if (!(await ask({ title: "Logout karein?", body: "Aapka khata safe rahega. Dobara login karke sab wapas milega.", ok: "Logout" }))) return;
     await api.post("/api/auth/logout");
+    clearCachedData();
     await refresh();
     go({ name: "home" });
   };

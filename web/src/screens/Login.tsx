@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { clearCachedData } from "../offline";
 import { api } from "../api";
 import { go } from "../App";
 import { useAppearance } from "../appearance";
@@ -95,6 +96,7 @@ export function Login({ account, refresh, standalone = false }: { account: { pho
     setBusy(true); setError(null);
     try {
       await api.post("/api/auth/demo");
+      clearCachedData();
       go({ name: "home" });
       await refresh();
     } catch (e) {
@@ -108,6 +110,7 @@ export function Login({ account, refresh, standalone = false }: { account: { pho
     setBusy(true); setError(null);
     try {
       const r = await api.post<{ ok: true; new_shop: boolean }>("/api/auth/verify", { phone: sent.phone, code: c });
+      clearCachedData();
       go({ name: r.new_shop ? "settings" : "home" });
       await refresh();
     } catch (e) {

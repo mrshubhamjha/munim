@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent, type FormEvent } from "react";
 import { ICONS, Icon } from "../appearance";
+import { enqueue, dequeue, pendingFor, onOutboxChange, isOfflineError } from "../offline";
 import { api } from "../api";
 import { getRecognitionCtor, listenOnceBrowser, speak, startBrowserRecognition, startLevelMeter, stopSpeaking, type BrowserSession, type Lang, type LevelMeter } from "../voice";
 import { isStopPhrase, stripWakeWord, stripWispr, endsWithDone, stripDone } from "../handsfree";
@@ -33,7 +34,7 @@ const EXAMPLES = ["Ramesh ne 120 udhaar liya", "Ramesh ko adha kilo kanda 30 rup
 
 export type EngineChoice = "wispr" | "browser";
 
-export function VoicePanel({ lang, engine, onChanged, wisprBridge = false }: { lang: Lang; engine: EngineChoice; onChanged: () => void; wisprBridge?: boolean }) {
+export function VoicePanel({ lang, engine, onChanged, wisprBridge = false, shopKey = "shop" }: { lang: Lang; engine: EngineChoice; onChanged: () => void; wisprBridge?: boolean; shopKey?: string }) {
   const [listening, setListening] = useState(false);
   const [busy, setBusy] = useState(false);
   const [partial, setPartial] = useState("");
@@ -128,30 +129,85 @@ export function VoicePanel({ lang, engine, onChanged, wisprBridge = false }: { l
     [lang, onChanged, watchBill],
   );
 
+  /** said_at of the offline entry being synced now (kept for its follow-up questions). */
+  const offlineAt = useRef<string | null>(null);
+  const flushing = useRef(false);
+  const [queued, setQueued] = useState(() => pendingFor(shopKey).length);
+  const [online, setOnline] = useState(() => navigator.onLine);
+
   const send = useCallback(
-    /** Resolves when the reply has been spoken. */
-    async (body: { text?: string; choice?: string; engine?: string; latency_ms?: number | null; stt_confidence?: number | null }): Promise<void> => {
+    /** Resolves when the reply has been spoken; true if Munim got it. */
+    async (body: { text?: string; choice?: string; engine?: string; latency_ms?: number | null; stt_confidence?: number | null; said_at?: string; offline_id?: string }): Promise<boolean> => {
       setBusy(true);
       let spoken: Promise<void> = Promise.resolve();
+      let ok = false;
+      const saidAt = body.said_at ?? (draft.current ? offlineAt.current : null);
       try {
-        const s = await api.post<Step>("/api/command", { ...body, draft: draft.current, day_start: localMidnightIso() });
+        const s = await api.post<Step>("/api/command", { ...body, said_at: saidAt ?? undefined, draft: draft.current, day_start: localMidnightIso() });
+        ok = true;
+        if (body.offline_id) dequeue(body.offline_id); // Munim has it: never send it again
         spoken = handleStep(s);
+        if (!draft.current) offlineAt.current = null;
         if (!used) { setUsed(true); try { localStorage.setItem("munim.used", "1"); } catch { /* ignore */ } }
       } catch (e) {
-        setStep({ type: "info", reply: `Server error: ${(e as Error).message}` });
+        if (isOfflineError(e)) {
+          setOnline(false);
+          if (body.said_at) { /* syncing: stays in the queue for next time */ }
+          else if (body.text && !draft.current) {
+            enqueue(body.text, body.engine ?? "typed", shopKey);
+            const reply = lang === "en" ? "No internet. Noted it; it goes into the khata when the net is back." : "Net nahi hai. Likh liya, net aate hi khata mein jud jayega.";
+            setStep({ type: "info", reply } as Step);
+            spoken = speak(reply, lang);
+          } else {
+            setStep({ type: "info", reply: lang === "en" ? "No internet. Answer once the net is back." : "Net nahi hai. Net aane par jawab dijiye." } as Step);
+          }
+        } else {
+          setStep({ type: "info", reply: `Server error: ${(e as Error).message}` });
+        }
       } finally {
         setBusy(false);
       }
       await spoken;
+      return ok;
     },
-    [handleStep, used],
+    [handleStep, used, lang, shopKey],
   );
+
+  /** Send the oldest offline entry; then the next, unless Munim asked a question. */
+  const flush = useCallback(async () => {
+    if (flushing.current || draft.current || !navigator.onLine) return;
+    const next = pendingFor(shopKey)[0];
+    if (!next) return;
+    flushing.current = true;
+    offlineAt.current = next.said_at;
+    setHeard(`Offline entry: ${next.text}`);
+    const ok = await send({ text: next.text, engine: next.engine, said_at: next.said_at, offline_id: next.id });
+    if (!ok) offlineAt.current = null;
+    flushing.current = false;
+    if (ok && !draft.current) window.setTimeout(() => void flush(), 400);
+  }, [send, shopKey]);
+
+  useEffect(() => {
+    const sync = () => setQueued(pendingFor(shopKey).length);
+    const up = () => { setOnline(true); void flush(); };
+    const down = () => setOnline(false);
+    const off = onOutboxChange(sync);
+    window.addEventListener("online", up);
+    window.addEventListener("offline", down);
+    const t = window.setInterval(() => { if (navigator.onLine) void flush(); }, 20000);
+    sync();
+    void flush();
+    return () => { off(); window.removeEventListener("online", up); window.removeEventListener("offline", down); window.clearInterval(t); };
+  }, [flush, shopKey]);
+  // A question about an offline entry was answered: carry on with the rest.
+  useEffect(() => { if (!step && queued && online) void flush(); }, [step, queued, online, flush]);
+  useEffect(() => { if (step && !busy && !draft.current && queued && online) void flush(); }, [step, busy, queued, online, flush]);
 
   const onTranscript = useCallback(
     (text: string, conf: number | null, eng: string, ms: number | null) => {
       setHeard(text);
       setPartial("");
-      send({ text, engine: eng, latency_ms: ms, stt_confidence: conf });
+      void send({ text, engine: eng, latency_ms: ms, stt_confidence: conf });
     },
     [send],
   );
@@ -540,6 +596,14 @@ export function VoicePanel({ lang, engine, onChanged, wisprBridge = false }: { l
   const shownTranscript = listening || busy ? partial : heard;
   return (
     <section className="voice-panel" aria-label="Voice">
+      {(!online || queued > 0) && (
+        <div className={`offline-note ${online ? "syncing" : ""}`} role="status">
+          <span className="dot" />
+          {!online
+            ? (queued ? `Offline · ${queued} ${queued === 1 ? "entry" : "entries"} net aane par judegi` : "Offline · boliye ya likhiye, net aane par khata mein judega")
+            : `${queued} offline ${queued === 1 ? "entry" : "entries"} khata mein jud rahi hai…`}
+        </div>
+      )}
       <div className={`voice-inner ${step ? "has-step" : ""}`}>
         {step && (
           <div className={`step-card step-${step.type}`} role="status" aria-live="polite">

@@ -1,3 +1,4 @@
+import { saidAt } from "./clock";
 import type { DB } from "./db";
 import type { ImportRow } from "./importer/types";
 
@@ -135,17 +136,17 @@ export class Store {
   }): EntryRow {
     const r = this.db
       .prepare(
-        "INSERT INTO entries (customer_id, voice_command_id, type, amount_paise, note, source, utr) VALUES (?,?,?,?,?,?,?)",
+        "INSERT INTO entries (customer_id, voice_command_id, type, amount_paise, note, source, utr, created_at) VALUES (?,?,?,?,?,?,?, COALESCE(?, datetime('now')))",
       )
-      .run(input.customer_id, input.voice_command_id ?? null, input.type, input.amount_paise, input.note ?? null, input.source, input.utr ?? null);
+      .run(input.customer_id, input.voice_command_id ?? null, input.type, input.amount_paise, input.note ?? null, input.source, input.utr ?? null, saidAt());
     return this.entry(Number(r.lastInsertRowid))!;
   }
 
   /** A bill paid on the spot (cash, or UPI through Razorpay): counted in Insights as a sale. */
   addSale(input: { amount_paise: number; method: "cash" | "upi"; items?: { name: string; qty_text?: string | null; amount: number }[] | null; customer_id?: number | null; source: string; ref?: string | null }): void {
     if (!Number.isFinite(input.amount_paise) || input.amount_paise <= 0) return;
-    this.db.prepare("INSERT INTO sales (customer_id, amount_paise, method, items, source, ref) VALUES (?,?,?,?,?,?)")
-      .run(input.customer_id ?? null, Math.round(input.amount_paise), input.method, input.items ? JSON.stringify(input.items.map((i) => ({ name: i.name, qty_text: i.qty_text ?? null, amount: i.amount }))) : null, input.source, input.ref ?? null);
+    this.db.prepare("INSERT INTO sales (customer_id, amount_paise, method, items, source, ref, created_at) VALUES (?,?,?,?,?,?, COALESCE(?, datetime('now')))")
+      .run(input.customer_id ?? null, Math.round(input.amount_paise), input.method, input.items ? JSON.stringify(input.items.map((i) => ({ name: i.name, qty_text: i.qty_text ?? null, amount: i.amount }))) : null, input.source, input.ref ?? null, saidAt());
   }
 
   entry(id: number): EntryRow | undefined {

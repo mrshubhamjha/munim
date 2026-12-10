@@ -1,3 +1,4 @@
+import { clearCachedData } from "../offline";
 import { api, type AppState } from "../api";
 import { go } from "../App";
 import { ICONS, Icon, useAppearance } from "../appearance";
@@ -12,6 +13,7 @@ export function HeaderActions({ state, refresh }: { state: AppState; refresh: ()
       : { title: "Demo band karein?", body: "Login page par wapas chale jayenge.", ok: "Demo band karein" });
     if (!ok) return;
     await api.post("/api/auth/logout");
+    clearCachedData();
     await refresh();
   };
   const sampleData = async () => {

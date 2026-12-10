@@ -129,6 +129,7 @@ export function App() {
 
   return (
     <div className={`app ${route.name === "home" ? "home" : "page"}`}>
+      <OfflineStrip />
       {route.name === "home" && <Home state={state} refresh={refresh} />}
       {route.name === "customers" && <Customers state={state} refresh={refresh} />}
       {route.name === "customer" && <CustomerDetail id={route.id} state={state} refresh={refresh} />}
@@ -149,6 +150,17 @@ export function App() {
       <Nav route={route} />
     </div>
   );
+}
+
+/** Without internet: the khata shown is the last one seen on this phone. */
+function OfflineStrip() {
+  const [online, setOnline] = useState(() => navigator.onLine);
+  useEffect(() => {
+    const up = () => setOnline(true), down = () => setOnline(false);
+    window.addEventListener("online", up); window.addEventListener("offline", down);
+    return () => { window.removeEventListener("online", up); window.removeEventListener("offline", down); };
+  }, []);
+  return online ? null : <div className="app-offline" role="status">Offline · aakhri dekha hua hisaab</div>;
 }
 
 function Nav({ route }: { route: Route }) {

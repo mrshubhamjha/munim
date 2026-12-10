@@ -93,7 +93,7 @@ export function Home({ state, refresh }: { state: AppState; refresh: () => Promi
         {today.map((e) => <EntryCard key={e.id} e={e} />)}
         </div>
       </main>
-      <VoicePanel lang={state.shop.reply_language} engine={engine} onChanged={refresh} wisprBridge={!!state.wispr_bridge} />
+      <VoicePanel lang={state.shop.reply_language} engine={engine} onChanged={refresh} wisprBridge={!!state.wispr_bridge} shopKey={`${state.account?.phone ?? "demo"}:${state.shop.id}`} />
     </>
   );
 }

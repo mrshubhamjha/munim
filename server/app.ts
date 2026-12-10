@@ -15,6 +15,7 @@ import { addSampleHistory, removeSampleHistory, hasSampleHistory } from "./demoH
 import { Razorpay, RazorpayError, verifyWebhook, type BillPayRow } from "./razorpay";
 import { payPagePath } from "./replies";
 import { RateLimiter } from "./ratelimit";
+import { withSaidAt, parseSaidAt } from "./clock";
 import { synthesizeSarvam, AudioCache, TtsError, TTS_MAX_CHARS } from "./tts";
 import { transcribeWithWispr, buildDictionary, WisprError } from "./wispr";
 import { AccountProvider, AuthError, accountOf, isDemo, readSessionToken, sessionCookie, demoModeCookie } from "./accounts";
@@ -433,11 +434,15 @@ export function createApp(ledger: DB | CtxProvider, config: AppConfig = readConf
   });
 
   // Voice (or typed) command, or an answer to a pending question.
+  // Offline entries synced from the phone: if a reply got lost and the phone sends the same one again, answer without saving twice.
+  const syncedOffline = new Map<string, unknown>();
   app.post("/api/command", async (req, res, next) => {
     const { flow } = provider.get(req);
     try {
       const b = req.body ?? {};
-      const step = await flow.handle({
+      const offlineKey = typeof b.offline_id === "string" && b.offline_id.length <= 64 ? `${provider.keyOf?.(req) ?? ""}|${b.offline_id}` : null;
+      if (offlineKey && syncedOffline.has(offlineKey)) return res.json(syncedOffline.get(offlineKey));
+      const step = await withSaidAt(parseSaidAt(b.said_at), () => flow.handle({
         text: String(b.text ?? ""),
         engine: typeof b.engine === "string" ? b.engine : "text",
         latency_ms: Number.isFinite(b.latency_ms) ? b.latency_ms : null,
@@ -448,8 +453,12 @@ export function createApp(ledger: DB | CtxProvider, config: AppConfig = readConf
         choice: b.choice ?? null,
         // Over the limit: rules only, no LLM call.
         allow_llm: !!llm && llmLimit.allow(req.ip ?? "?"),
-      });
+      }));
       if (rzp) await withRazorpay(req, b, step);
+      if (offlineKey) {
+        syncedOffline.set(offlineKey, step);
+        if (syncedOffline.size > 2000) syncedOffline.delete(syncedOffline.keys().next().value!);
+      }
       res.json(step);
     } catch (e) {
       next(e);
