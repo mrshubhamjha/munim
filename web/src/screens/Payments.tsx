@@ -6,6 +6,7 @@ import { EntryCard } from "./EntryCard";
 import { isNative, recentUpiSms, smsPermission, startUpiSmsWatcher, takePendingSms, UPI_SMS_EVENT, type Sms as PhoneSms } from "../native";
 import { go } from "../App";
 import { HeaderActions } from "./HeaderActions";
+import { Section, Row } from "./ui";
 
 interface Sms { amount: number | null; payer: string | null; vpa: string | null; utr: string | null }
 interface Match { customer: Customer; via: "alias" | "name" | "due"; score: number }
@@ -79,44 +80,40 @@ export function Payments({ state, refresh }: { state: AppState; refresh: () => P
   return (
     <>
       <header className="topbar"><h1>Payments</h1><HeaderActions state={state} refresh={refresh} /></header>
-      <main className="content">
+      <main className="content st">
         {native && (
-          <div className="card auto-sms">
-            <div className="step-reply">📩 Auto UPI SMS {smsOn ? "ON" : "OFF"}</div>
-            <div className="small muted">
-              {smsOn ? "Bank ka UPI SMS aate hi Munim apne aap customer se milayega." : "Permission dein, phir bank ke UPI SMS apne aap padhe jayenge. SMS sirf Munim ke server par match ke liye jaata hai."}
-            </div>
-            <div className="btn-row">
-              {!smsOn && <button className="btn primary" onClick={enableSms}>SMS permission dein</button>}
-              {smsOn && <button className="btn" onClick={async () => setInbox(await recentUpiSms())}>Inbox se UPI SMS dikhayein</button>}
-            </div>
-            {inbox && inbox.length === 0 && <div className="muted small">Inbox mein koi UPI credit SMS nahi mila.</div>}
+          <Section title="Bank SMS apne aap">
+            <Row label="Auto UPI SMS" hint={smsOn ? "Bank ka UPI SMS aate hi Munim customer se milayega" : "Permission dein: SMS sirf match ke liye Munim ke server par jaata hai"}>
+              {smsOn ? <button className="st-btn" onClick={async () => setInbox(await recentUpiSms())}>Inbox</button> : <button className="st-btn primary" onClick={enableSms}>Permission</button>}
+            </Row>
+            {inbox && inbox.length === 0 && <div className="imp-note">Inbox mein koi UPI credit SMS nahi mila.</div>}
             {inbox?.map((m) => (
               <button key={m.date + m.body.slice(0, 20)} className="cust-row sample" onClick={() => check(m.body)}>
                 <div className="name">{m.address}</div>
                 <div className="tag sample-text">{m.body}</div>
               </button>
             ))}
-          </div>
+          </Section>
         )}
-        <div className="field">
-          <label htmlFor="sms">{native ? "Ya SMS yahan paste karein" : "Paste payment SMS"}</label>
-          <textarea id="sms" className="input" value={text} onChange={(e) => setText(e.target.value)} placeholder="Rs.120.00 credited to your A/c … by UPI from R KUMAR (UPI Ref No 6334…)" />
-        </div>
-        <div className="btn-row">
-          <button className="btn primary" onClick={() => check(text)} disabled={!text.trim()}>Match karein</button>
-          <button className="btn" onClick={() => setShowSamples((v) => !v)} aria-expanded={showSamples}>Simulate UPI payment</button>
-        </div>
-        {showSamples && (
-          <div className="sample-list">
-            {samples.map((s) => (
-              <button key={s.label} className="cust-row sample" onClick={() => { setShowSamples(false); check(s.text); }}>
-                <div className="name">{s.label}</div>
-                <div className="tag sample-text">{s.text}</div>
-              </button>
-            ))}
+        <Section title="Bank SMS se payment milaiye">
+          <p className="imp-lead">UPI ka bank SMS yahan daaliye. Munim naam ya UPI ID se customer dhoondh kar uska udhaar kam karega. Ek hi payment do baar nahi judega.</p>
+          <label htmlFor="sms" className="sr-only">{native ? "Ya SMS yahan paste karein" : "Paste payment SMS"}</label>
+          <textarea id="sms" className="input pay-sms" value={text} onChange={(e) => setText(e.target.value)} placeholder="Rs.120.00 credited to your A/c … by UPI from R KUMAR (UPI Ref No 6334…)" />
+          <div className="imp-actions">
+            <button className="btn primary" onClick={() => check(text)} disabled={!text.trim()}>Match karein</button>
+            <button className="btn" onClick={() => setShowSamples((v) => !v)} aria-expanded={showSamples}>Simulate UPI payment</button>
           </div>
-        )}
+          {showSamples && (
+            <div className="sample-list">
+              {samples.map((s) => (
+                <button key={s.label} className="cust-row sample" onClick={() => { setShowSamples(false); check(s.text); }}>
+                  <div className="name">{s.label}</div>
+                  <div className="tag sample-text">{s.text}</div>
+                </button>
+              ))}
+            </div>
+          )}
+        </Section>
 
         {result && (
           <div className={`step-card ${result.status === "duplicate" || result.status === "unreadable" ? "step-noise" : "step-question"}`} role="status">
@@ -144,11 +141,12 @@ export function Payments({ state, refresh }: { state: AppState; refresh: () => P
             )}
           </div>
         )}
-        {done && <div className="notice" role="status">{done}</div>}
+        {done && <div className="imp-note ok" role="status">{done}</div>}
 
-        <div className="section-title">Recent UPI matches</div>
-        {recent.length === 0 && <div className="empty">Abhi koi UPI payment match nahi hua.</div>}
-        {recent.map((e) => <EntryCard key={e.id} e={e} showDate />)}
+        <Section title="Recent UPI matches">
+          {recent.length === 0 && <div className="empty">Abhi koi UPI payment match nahi hua.</div>}
+          {recent.map((e) => <EntryCard key={e.id} e={e} showDate />)}
+        </Section>
       </main>
     </>
   );

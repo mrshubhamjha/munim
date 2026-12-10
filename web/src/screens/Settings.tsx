@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState } from "react";
+import { Section, Row, Switch, Choice, More, Status } from "./ui";
 import { api, type AppState } from "../api";
 import { go } from "../App";
 import { getAutoListen, isNative, setAutoListen } from "../native";
@@ -14,61 +15,6 @@ const SAMPLE: Record<Lang, string> = {
   mr: "Ramesh yanche 120 rupaye udhaar lihile. Ata ekun 460 baaki.",
   en: "Added 120 rupees credit for Ramesh. Total due now 460.",
 };
-
-/* ------------------------------ building blocks ------------------------------ */
-
-function Section({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <section className="st-section">
-      <h2 className="st-title">{title}</h2>
-      <div className="st-rows">{children}</div>
-    </section>
-  );
-}
-
-/** One setting: name (and a short line under it) on the left, its control on the right. */
-function Row({ label, hint, children, htmlFor, stack }: { label: string; hint?: ReactNode; children?: ReactNode; htmlFor?: string; stack?: boolean }) {
-  return (
-    <div className={`st-row${stack ? " stack" : ""}`}>
-      <div className="st-text">
-        {htmlFor ? <label htmlFor={htmlFor} className="st-label">{label}</label> : <span className="st-label">{label}</span>}
-        {hint && <span className="st-hint">{hint}</span>}
-      </div>
-      {children && <div className="st-control">{children}</div>}
-    </div>
-  );
-}
-
-function Switch({ on, onChange, label }: { on: boolean; onChange: (v: boolean) => void; label: string }) {
-  return (
-    <button type="button" role="switch" aria-checked={on} aria-label={label} className={`st-switch${on ? " on" : ""}`} onClick={() => onChange(!on)}>
-      <span className="st-knob" />
-    </button>
-  );
-}
-
-function Choice<T extends string | number>({ value, options, onChange, label }: { value: T; options: readonly (readonly [T, string])[]; onChange: (v: T) => void; label: string }) {
-  return (
-    <div className="st-choice" role="group" aria-label={label}>
-      {options.map(([v, l]) => <button key={String(v)} type="button" aria-pressed={value === v} onClick={() => onChange(v)}>{l}</button>)}
-    </div>
-  );
-}
-
-/** Long instructions stay folded until asked for. */
-function More({ children, label = "Kaise?" }: { children: ReactNode; label?: string }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <>
-      <button type="button" className="st-more" aria-expanded={open} onClick={() => setOpen((o) => !o)}>{open ? "Band karein" : label}</button>
-      {open && <div className="st-help">{children}</div>}
-    </>
-  );
-}
-
-function Status({ on, warn, children }: { on: boolean; warn?: boolean; children: ReactNode }) {
-  return <span className={`st-status${on ? (warn ? " warn" : " on") : ""}`}><span className="st-dot" aria-hidden />{children}</span>;
-}
 
 /* --------------------------------- sections --------------------------------- */
 

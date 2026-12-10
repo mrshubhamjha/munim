@@ -32,16 +32,29 @@ export function Pay() {
     if (link) QRCode.toDataURL(link.upi, { margin: 1, width: 520 }).then(setQr).catch(() => setQr(null));
   }, [link?.upi]);
 
-  if (!link) return <main className="pay"><p className="pay-shop">Yeh payment link sahi nahi hai.</p></main>;
+  if (!link) return <main className="billp"><p className="billp-shop">Munim</p><h1 className="billp-title">Yeh payment link sahi nahi hai.</h1></main>;
+  const amt = link.amount !== null ? rupees(Math.round(link.amount * 100)) : null;
   return (
-    <main className="pay">
-      <p className="pay-shop">{link.name || "Payment"}</p>
-      {link.amount !== null && <p className="pay-amt">{rupees(Math.round(link.amount * 100))}</p>}
-      {qr && <img className="pay-qr" src={qr} alt={`UPI QR code to pay ${link.amount !== null ? rupees(Math.round(link.amount * 100)) : ""} to ${link.name}`} />}
-      <p className="pay-hint">Kisi bhi UPI app (GPay, PhonePe, Paytm) se scan karein. Amount pehle se bhara hai.</p>
-      <a className="btn primary pay-btn" href={link.upi}>UPI app se pay karein</a>
-      <p className="pay-vpa">UPI ID: {link.payee}</p>
-      <p className="pay-foot">Munim · voice khata</p>
+    <main className="billp">
+      <header className="billp-head">
+        <p className="billp-shop">{link.name || "Dukaan"}</p>
+        <h1 className="billp-title">{amt ? "Baaki rakam" : "Payment"}</h1>
+      </header>
+      {amt && (
+        <section className="billp-list">
+          <div className="billp-row billp-total"><span>Kul</span><span className="pay-amt">{amt}</span></div>
+        </section>
+      )}
+      <a className="billp-pay pay-btn" href={link.upi}>{amt ? `${amt} UPI se pay karein` : "UPI app se pay karein"} <span aria-hidden>→</span></a>
+      <p className="billp-muted">GPay, PhonePe, Paytm ya koi bhi UPI app. Amount pehle se bhara hai.</p>
+      {qr && (
+        <figure className="billp-qr">
+          <img className="pay-qr" src={qr} alt={`UPI QR code to pay ${amt ?? ""} to ${link.name}`} />
+          <figcaption>Doosre phone se scan karke bhi pay kar sakte hain</figcaption>
+        </figure>
+      )}
+      <p className="billp-muted billp-center">UPI ID: {link.payee}</p>
+      <footer className="billp-foot">munim<span>.</span> · voice khata</footer>
     </main>
   );
 }

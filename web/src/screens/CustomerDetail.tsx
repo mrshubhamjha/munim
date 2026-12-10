@@ -5,6 +5,7 @@ import { rupees, ageLabel } from "../format";
 import { go } from "../App";
 import { speak } from "../voice";
 import { EntryCard } from "./EntryCard";
+import { Section } from "./ui";
 
 interface Detail { customer: Customer; entries: Entry[]; upi_link: string; wa_link: string; message: string }
 type Step = { type: string; reply: string; wa_link?: string };
@@ -49,51 +50,64 @@ export function CustomerDetail({ id, state, refresh }: { id: number; state: AppS
     }
   };
 
+  const owes = c.balance_paise > 0;
   return (
     <>
-      <header className="topbar"><button className="back-btn" onClick={() => go({ name: "customers" })}>← Customers</button></header>
-      <main className="content">
-        <div className="detail-head">
-          <div className="name">{c.name}</div>
-          <div className="muted">{[c.tag, c.phone ? `📞 ${c.phone}` : "number nahi", c.aliases.length ? `UPI: ${c.aliases.join(", ")}` : null].filter(Boolean).join(" · ")}</div>
-          <div className={`bal ${c.balance_paise > 0 ? "credit-text" : "zero"}`}>{rupees(c.balance_paise)} baaki</div>
-          {c.balance_paise > 0 && <div className="small muted">Sabse purana udhaar {ageLabel(c.oldest_due_at)}</div>}
+      <header className="topbar">
+        <div className="st-head">
+          <button className="back-btn" onClick={() => go({ name: "customers" })}>← Customers</button>
+          <h1>{c.name}</h1>
+        </div>
+      </header>
+      <main className="content st">
+        <div className="cd-meta">
+          {c.tag && <span>{c.tag}</span>}
+          {c.phone ? <a href={`tel:+91${c.phone}`}>{c.phone.replace(/(\d{5})(\d{5})/, "$1 $2")}</a> : <span>number nahi</span>}
+          {c.aliases.length > 0 && <span>UPI: {c.aliases.join(", ")}</span>}
         </div>
 
-        {c.balance_paise > 0 && (
-          <>
-            <div className="btn-row">
-              {c.phone ? (
-                <a className="btn primary wa-btn" href={data.wa_link} target="_blank" rel="noopener noreferrer" onClick={(e) => { e.preventDefault(); sendReminder(); }}>
-                  Send reminder (WhatsApp)
-                </a>
-              ) : (
-                <button className="btn primary" onClick={() => { setAskPhone(true); sendReminder(); }}>Send reminder</button>
-              )}
+        <div className="total-card cd-balance">
+          <div className="label">{owes ? "Baaki udhaar" : c.balance_paise < 0 ? "Advance (dukaan ko dena hai)" : "Hisaab"}</div>
+          <div className={`amount ${owes ? "credit-text" : ""}`}>{rupees(Math.abs(c.balance_paise))}</div>
+          <div className="sub">{owes ? `Sabse purana udhaar ${ageLabel(c.oldest_due_at)}` : c.balance_paise === 0 ? "Sab clear hai" : "Customer ne zyada diya hai"}</div>
+        </div>
+
+        {owes && (
+          <div className="cd-actions">
+            {c.phone ? (
+              <a className="btn primary wa-btn" href={data.wa_link} target="_blank" rel="noopener noreferrer" onClick={(e) => { e.preventDefault(); sendReminder(); }}>
+                WhatsApp reminder
+              </a>
+            ) : (
+              <button className="btn primary" onClick={() => { setAskPhone(true); sendReminder(); }}>Send reminder</button>
+            )}
+            {c.phone && <a className="btn" href={`tel:+91${c.phone}`}>Call</a>}
+          </div>
+        )}
+        {(askPhone || (owes && !c.phone)) && (
+          <form className="cd-phone" onSubmit={savePhone}>
+            <label htmlFor="phone">{c.name} ka mobile number</label>
+            <div className="row">
+              <input id="phone" className="input" inputMode="tel" placeholder="98765 43210" value={phone} onChange={(e) => setPhone(e.target.value)} />
+              <button className="st-btn primary" type="submit">Save</button>
             </div>
-            {(askPhone || !c.phone) && (
-              <form className="type-form" onSubmit={savePhone}>
-                <label htmlFor="phone" className="small muted">{c.name} ka mobile number</label>
-                <div className="row">
-                  <input id="phone" className="input" inputMode="tel" placeholder="98765 43210" value={phone} onChange={(e) => setPhone(e.target.value)} />
-                  <button className="btn" type="submit">Save</button>
-                </div>
-              </form>
-            )}
-            {msg && <div className="notice" role="status">{msg}</div>}
-            {qr && (
-              <div className="card qr">
-                <div className="small muted">UPI se {rupees(c.balance_paise)} bharne ke liye scan karein</div>
-                <img src={qr} alt={`UPI QR code for ${rupees(c.balance_paise)}`} />
-                <div className="upi">{data.upi_link}</div>
-              </div>
-            )}
-          </>
+          </form>
+        )}
+        {msg && <div className="imp-note ok" role="status">{msg}</div>}
+
+        {owes && qr && (
+          <Section title="UPI QR">
+            <div className="qr cd-qr">
+              <img src={qr} alt={`UPI QR code for ${rupees(c.balance_paise)}`} />
+              <div className="cd-qr-text">Dukaan par dikhaiye: scan karke <b>{rupees(c.balance_paise)}</b> seedha aapke UPI mein.</div>
+            </div>
+          </Section>
         )}
 
-        <div className="section-title">Entries</div>
-        {data.entries.length === 0 && <div className="empty">Koi entry nahi.</div>}
-        {data.entries.map((e) => <EntryCard key={e.id} e={e} showName={false} showDate />)}
+        <Section title="Entries" action={<span className="imp-format">{data.entries.length}</span>}>
+          {data.entries.length === 0 && <div className="empty">Koi entry nahi.</div>}
+          {data.entries.map((e) => <EntryCard key={e.id} e={e} showName={false} showDate />)}
+        </Section>
       </main>
     </>
   );
