@@ -4,6 +4,7 @@ import path from "node:path";
 import { openDb, DB_PATH } from "./db";
 import { createApp, readConfig } from "./app";
 import { createLlmParser } from "./llm";
+import { createGeminiIntentParser } from "./geminiIntent";
 import { DemoPool } from "./demos";
 import { createPhotoReader, createGeminiPhotoReader } from "./importer";
 import { PayLinks } from "./paylinks";
@@ -13,7 +14,14 @@ import { bridgeAvailable } from "./wisprBridge";
 import { sharedProvider } from "./demos";
 
 const config = readConfig();
-const llm = config.llmKey ? createLlmParser(config.llmKey, config.llmModel) : null;
+// Understanding: with a Gemini key, the AI reads every sentence first and the rules are the fallback
+// (AI_FIRST=off turns that off). Else a Claude key is used only when the rules are unsure.
+const geminiAiKey = (process.env.GEMINI_API_KEY || "").trim();
+const aiFirstOn = !!geminiAiKey && (process.env.AI_FIRST || "").trim().toLowerCase() !== "off";
+const aiModel = (process.env.GEMINI_INTENT_MODEL || "gemini-3.5-flash-lite").trim();
+const llm = aiFirstOn
+  ? Object.assign(createGeminiIntentParser(geminiAiKey, aiModel), { aiFirst: true })
+  : config.llmKey ? createLlmParser(config.llmKey, config.llmModel) : null;
 // DEMO_MODE=per_visitor (public link): every visitor gets a private copy of the demo shop.
 const perVisitor = (process.env.DEMO_MODE || "").trim() === "per_visitor";
 const demoDir = path.join(path.dirname(DB_PATH), "demos");
@@ -40,7 +48,7 @@ const photoEngine = photo ? (geminiKey ? "Gemini" : "Claude") : null;
 // Razorpay payment links for bills (optional): paid bills are detected by webhook or status checks.
 const rzpCfg = rzpFromEnv();
 const razorpay = rzpCfg ? new Razorpay(rzpCfg, path.join(dataDir, "razorpay.db")) : null;
-const { app } = createApp(provider, config, llm, { photo, photoEngine, payLinks, razorpay });
+const { app } = createApp(provider, config, llm, { photo, photoEngine, payLinks, razorpay, ai: aiFirstOn ? { engine: "Gemini", first: true } : config.llmKey ? { engine: "Claude", first: false } : null });
 const port = Number(process.env.PORT) || 3000;
 
 app.listen(port, () => {
@@ -48,7 +56,7 @@ app.listen(port, () => {
   console.log(`  database: ${pool ? `one per visitor in ${demoDir} (${pool.count()} now)` : DB_PATH}`);
   console.log(`  speech:   ${config.wisprKey ? "Wispr Flow" : "Browser (Wispr key not set)"}`);
   console.log(`  voice:    ${config.sarvamKey ? `Sarvam ${config.sarvamModel}` : "Browser voice (Sarvam key not set)"}`);
-  console.log(`  parser:   rules${config.llmKey ? ` + LLM (${config.llmModel})` : " only (LLM key not set)"}`);
+  console.log(`  parser:   ${aiFirstOn ? `AI first (Gemini ${aiModel}), rules as fallback` : `rules${config.llmKey ? ` + LLM (${config.llmModel})` : " only (no AI key)"}`}`);
   console.log(`  login:    ${allowDemo ? "optional (demo without login)" : "required"}, mobile + OTP (${otpSender.mode === "sms" ? "SMS via MSG91" : "TEST MODE: code shown on screen, set OTP_PROVIDER=msg91 for real SMS"})`);
   console.log(`  wispr:    ${bridgeAvailable() ? 'Wispr Flow app found: hands-free "Wispr … done" starts/stops it (this Mac only)' : "Wispr Flow app via the text box"}`);
   console.log(`  bills:    ${razorpay ? `Razorpay payment links (${razorpay.testMode ? "TEST mode" : "LIVE"})${rzpCfg?.webhookSecret ? " + webhook" : ", no webhook secret (status checks only)"}` : "shop UPI QR (Razorpay keys not set)"}`);

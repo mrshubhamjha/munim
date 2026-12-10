@@ -1,0 +1,86 @@
+import { describe, it, expect } from "vitest";
+import { openDb } from "./db";
+import { Store } from "./store";
+import { Flow, type LlmParse } from "./flow";
+import { createGeminiIntentParser } from "./geminiIntent";
+
+const flowWith = (ai: LlmParse) => new Flow(new Store(openDb(":memory:")), Object.assign(ai, { aiFirst: true }));
+const say = (f: Flow, text: string) => f.handle({ text } as never);
+const base = { customer_tag: null, amount_alternatives: [], note: null };
+
+describe("AI first, rules as fallback", () => {
+  it("uses the AI's reading for a sentence the rules don't understand (Gujarati)", async () => {
+    let seen = "";
+    const f = flowWith(async (t) => { seen = t; return { ...base, intent: "add_credit", customer_name: "Ramesh", amount: 200, confidence: 0.92 }; });
+    const r = await say(f, "રમેશે 200 રૂપિયાનો સામાન લીધો");
+    expect(seen).toBe("રમેશે 200 રૂપિયાનો સામાન લીધો");
+    expect(r.type).toBe("saved");
+    expect(r.reply).toMatch(/Ramesh ke 200 rupaye udhaar likh diye/);
+  });
+
+  it("falls back to the rules when the AI fails, is slow, or isn't sure", async () => {
+    for (const ai of [async () => null, async () => { throw new Error("boom"); }, async () => ({ ...base, intent: "unknown" as const, customer_name: null, amount: null, confidence: 0.2 })]) {
+      const r = await say(flowWith(ai as LlmParse), "Ramesh ne 120 ka saaman liya udhaar");
+      expect(r.reply).toMatch(/Ramesh ke 120 rupaye udhaar likh diye/);
+    }
+  });
+
+  it("asks when the AI and the rules hear different amounts", async () => {
+    const f = flowWith(async () => ({ ...base, intent: "add_credit", customer_name: "Ramesh", amount: 210, confidence: 0.9 }));
+    const r = await say(f, "Ramesh ne 120 ka saaman liya udhaar");
+    expect(r.type).toBe("question");
+    expect(r.reply).toMatch(/210 ya 120|120 ya 210/);
+  });
+
+  it("an AI-read bill becomes a bill with its items", async () => {
+    const f = flowWith(async () => ({ ...base, intent: "unknown", customer_name: "Ramesh", amount: null, confidence: 0.9,
+      bill: { items: [{ name: "Aloo", qty_text: "2 kg", qty: null, unit: null, amount: 80 }, { name: "Tamatar", qty_text: "1 kg", qty: null, unit: null, amount: 50 }], stated_total: null } }));
+    const r = await say(f, "রমেশকে ২ কেজি আলু ৮০, ১ কেজি টমেটো ৫০, বিল বানাও");
+    expect(r.type).toBe("bill");
+    expect((r as { bill: { total: number; items: { name: string }[] } }).bill.total).toBe(130);
+  });
+
+  it("keeps the safety checks: a phone number is never saved as an amount", async () => {
+    const f = flowWith(async () => ({ ...base, intent: "add_credit", customer_name: "Ramesh", amount: 9822110772, confidence: 0.9 }));
+    const r = await say(f, "Ramesh 9822110772");
+    expect(r.type).not.toBe("saved");
+  });
+});
+
+describe("Gemini intent parser", () => {
+  const reply = (obj: unknown) => new Response(JSON.stringify({ status: "completed", steps: [{ type: "model_output", content: [{ type: "text", text: JSON.stringify(obj) }] }] }));
+  const ok = { intent: "record_payment", customer_name: "Sunita didi", amount: 300, note: null, phone: null, items: [], stated_total: null, confidence: 0.95 };
+
+  it("sends the sentence with the known customers and reads the JSON answer", async () => {
+    let body: { model: string; store: boolean; input: { text: string }[] } | null = null;
+    const p = createGeminiIntentParser("GK", "gemini-3.5-flash-lite", { fetchImpl: (async (_u: string, init: RequestInit) => { body = JSON.parse(String(init.body)); return reply(ok); }) as unknown as typeof fetch });
+    const r = await p("Sunita didi ne aaj 300 return kiye", [{ name: "Sunita didi", tag: null, aliases: [] } as never]);
+    expect(body!.model).toBe("gemini-3.5-flash-lite");
+    expect(body!.store).toBe(false);
+    expect(body!.input[0].text).toContain("Sunita didi");
+    expect(r).toMatchObject({ intent: "record_payment", customer_name: "Sunita didi", amount: 300 });
+  });
+
+  it("asks again when Gemini is busy or slow, and takes the first answer", async () => {
+    let calls = 0;
+    const busyThenOk = createGeminiIntentParser("GK", "m", { fetchImpl: (async () => (++calls === 1 ? new Response("{}", { status: 503 }) : reply(ok))) as unknown as typeof fetch });
+    expect(await busyThenOk("x", [])).toMatchObject({ intent: "record_payment" });
+    expect(calls).toBe(2);
+    let n = 0;
+    const slowFirst = createGeminiIntentParser("GK", "m", { hedgeMs: 30, fetchImpl: (async (_u: string, init: RequestInit) => (++n === 1
+      ? new Promise((_r, rej) => init.signal!.addEventListener("abort", () => rej(new Error("aborted"))))
+      : reply(ok))) as unknown as typeof fetch });
+    const t = Date.now();
+    expect(await slowFirst("x", [])).toMatchObject({ intent: "record_payment" });
+    expect(Date.now() - t).toBeLessThan(1000);
+  });
+
+  it("returns null (→ rules) on errors, bad JSON or a timeout", async () => {
+    const mk = (f: () => Promise<Response>, timeoutMs = 4000) => createGeminiIntentParser("GK", "m", { timeoutMs, fetchImpl: f as unknown as typeof fetch });
+    expect(await mk(async () => new Response("{}", { status: 429 }))("x", [])).toBeNull(); // busy twice
+    expect(await mk(async () => new Response("{}", { status: 400 }))("x", [])).toBeNull();
+    expect(await mk(async () => new Response(JSON.stringify({ steps: [{ type: "model_output", content: [{ type: "text", text: "not json" }] }] })))("x", [])).toBeNull();
+    const slow = mk((async (_u: string, init: RequestInit) => new Promise((_r, rej) => init.signal!.addEventListener("abort", () => rej(Object.assign(new Error("t"), { name: "TimeoutError" }))))) as never, 50);
+    expect(await slow("x", [])).toBeNull();
+  });
+});

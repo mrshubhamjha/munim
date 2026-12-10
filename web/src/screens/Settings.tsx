@@ -203,7 +203,7 @@ export function Settings({ state, refresh }: { state: AppState; refresh: () => P
               <Row label="Jawab ki awaaz"><Status on={!!state.keys.tts}>{state.keys.tts ? "Sarvam AI" : "Browser"}</Status></Row>
               <Row label="Khata ki photo padhna"><Status on={!!state.keys.photo}>{state.photo_engine ?? "Key nahi"}</Status></Row>
               <Row label="Online payment"><Status on={!!state.razorpay} warn={!!state.razorpay?.test_mode}>{state.razorpay ? (state.razorpay.test_mode ? "Razorpay · test" : "Razorpay") : "Sirf UPI QR"}</Status></Row>
-              <Row label="Mushkil vaakya samajhna"><Status on={!!state.keys.llm}>{state.keys.llm ? "AI chalu" : "Sirf rules"}</Status></Row>
+              <Row label="Baat samajhna" hint={state.ai?.first ? "Har vaakya pehle AI samjhega; na samjhe to Munim ke rules" : state.ai ? "Rules pehle, mushkil vaakya AI" : "Hindi, Marathi, English, Hinglish"}><Status on={!!state.ai}>{state.ai ? `${state.ai.engine}${state.ai.first ? " · pehle" : ""}` : "Sirf rules"}</Status></Row>
             </Section>
 
             <Section title="Data">

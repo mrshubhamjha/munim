@@ -84,7 +84,7 @@ export interface CommandInput {
 }
 
 /** Optional LLM fallback: same intent schema, used only when rules are unsure. */
-export type LlmParse = (text: string, customers: Customer[]) => Promise<Intent | null>;
+export type LlmParse = (text: string, customers: Customer[]) => Promise<(Intent & { bill?: { items: BillItem[]; stated_total: number | null } | null; phone?: string | null }) | null>;
 
 const UNUSUAL_MAX = 10_000;
 const UNUSUAL_FACTOR = 5;
@@ -94,7 +94,8 @@ export class Flow {
   /** Public address for pay-page links (set from each request; PUBLIC_URL wins). */
   private origin: string | null = (process.env.PUBLIC_URL || "").trim() || null;
 
-  constructor(private store: Store, private llm: LlmParse | null = null) {}
+  /** aiFirst: the AI reads every sentence first and the rules are the fallback (else rules first, AI only when unsure). */
+  constructor(private store: Store, private llm: LlmParse | null = null, private aiFirst = !!(llm as { aiFirst?: boolean } | null)?.aiFirst) {}
 
   /** Makes /p/<code> short links for pay pages (set by the server). */
   private shorten: ((upi: string) => string) | null = null;
@@ -136,15 +137,40 @@ export class Flow {
     }
     const customers = this.store.customers();
     const names = customers.flatMap((c) => [c.name, ...c.aliases]);
-    let parsed = parseCommand(text, names);
+    const rules = parseCommand(text, names);
+    let parsed = rules;
+    let aiBill: { items: BillItem[]; stated_total: number | null } | null = null;
 
-    if (this.llm && input.allow_llm !== false && (parsed.intent === "unknown" || parsed.confidence < 0.8)) {
+    if (this.llm && this.aiFirst && input.allow_llm !== false) {
+      // AI first: Gemini reads the sentence; the rules are the fallback.
+      try {
+        const ai = await this.llm(text, customers);
+        if (ai?.bill && ai.bill.items.length) {
+          aiBill = ai.bill;
+          parsed = { ...rules, customer_name: ai.customer_name ?? rules.customer_name };
+        } else if (ai && ai.intent !== "unknown" && ai.confidence >= 0.5) {
+          parsed = { ...ai };
+          // Two readings of the amount disagree: ask instead of guessing.
+          if (ai.amount != null && rules.amount != null && Math.abs(ai.amount - rules.amount) > 0.001 && rules.intent === ai.intent && rules.confidence >= 0.8) {
+            parsed.amount_alternatives = [ai.amount, rules.amount];
+          }
+          if (ai.intent === "set_phone" && ai.phone && !parsed.note) parsed.note = ai.phone.replace(/\D/g, "").slice(-10);
+        }
+      } catch (e) {
+        console.warn("AI parse failed, using rules:", (e as Error).message);
+      }
+    } else if (this.llm && input.allow_llm !== false && (rules.intent === "unknown" || rules.confidence < 0.8)) {
       try {
         const better = await this.llm(text, customers);
-        if (better && better.intent !== "unknown" && better.confidence >= parsed.confidence) parsed = better;
+        if (better && better.intent !== "unknown" && better.confidence >= rules.confidence) parsed = better;
       } catch (e) {
         console.warn("LLM parse failed, using rules:", (e as Error).message);
       }
+    }
+
+    if (aiBill) {
+      const id = this.log(text, input, "make_bill", 0.9);
+      return this.makeBill(text, parsed.customer_name, aiBill.items, id, aiBill.stated_total);
     }
 
     // A spoken bill: "Ramesh ko adha kilo kanda 30 rupya, ek kilo tamatar 50 rupya, bill bana dijiye".

@@ -17,6 +17,8 @@ export interface AppState {
   keys: { wispr: boolean; llm: boolean; tts: boolean; photo?: boolean };
   /** Who reads khata photos on Import: "Gemini" or "Claude" (null without a key). */
   photo_engine?: string | null;
+  /** Who understands what's said: an AI first (rules as fallback), or rules first. */
+  ai?: { engine: string; first: boolean } | null;
   /** Bills get Razorpay payment links (test_mode: no real money). */
   razorpay?: { test_mode: boolean } | null;
   /** This shop has the 3-month sample history (for Insights). */

@@ -83,6 +83,7 @@ export function Home({ state, refresh }: { state: AppState; refresh: () => Promi
           {state.keys.wispr && <span className={`badge ${badge.on ? "on" : ""}`}><span className="dot" />{badge.text}</span>}
           <span className={`badge ${voice.on ? "on" : ""}`}><span className="dot" />{voice.text}</span>
           {state.keys.photo && state.photo_engine && <span className="badge on" title="Settings → Import mein khata ki photo"><span className="dot" />Photo: {state.photo_engine}</span>}
+          {state.ai?.first && <span className="badge on" title="Har vaakya pehle AI samajhta hai, phir Munim ke rules"><span className="dot" />AI: {state.ai.engine}</span>}
           {state.razorpay && <span className={`badge on ${state.razorpay.test_mode ? "test" : ""}`} title="Bill ka QR Razorpay link hai; payment aate hi bill Paid ho jaata hai"><span className="dot" />UPI: Razorpay{state.razorpay.test_mode ? " · test mode" : ""}</span>}
         </div>
         </div>
