@@ -54,23 +54,28 @@ jobs:
           set -euo pipefail
           docker run -d --name munim -p 3000:3000 munim:test
           for i in $(seq 1 30); do curl -fs localhost:3000/api/health && break; sleep 1; done
-          echo; echo "--- state"
-          curl -fs localhost:3000/api/state | tee /tmp/state.json; echo
+          echo; echo "--- login is required; the demo opens with a cookie"
+          test "$(curl -s -o /dev/null -w '%{http_code}' localhost:3000/api/state)" = 401
+          J="-c /tmp/s -b /tmp/s"
+          curl -fs $J -X POST localhost:3000/api/auth/demo > /dev/null
+          echo "--- state"
+          curl -fs $J localhost:3000/api/state | tee /tmp/state.json; echo
           grep -q '"total_paise":177000' /tmp/state.json
-          grep -q '"customer_count":5' /tmp/state.json
+          grep -q '"customer_count":17' /tmp/state.json
           echo "--- voice command"
-          curl -fs -X POST localhost:3000/api/command -H 'content-type: application/json' \
+          curl -fs $J -X POST localhost:3000/api/command -H 'content-type: application/json' \
             -d '{"text":"Ramesh ne 120 ka saaman liya, udhaar"}' | tee /tmp/cmd.json; echo
           grep -q '"type":"saved"' /tmp/cmd.json
           echo "--- web app is served"
           curl -fs localhost:3000/ | grep -q '<div id="root">'
+          curl -fs localhost:3000/sw.js | grep -q 'munim-api'
           echo "--- Khatabook PDF import works inside the image"
           python3 -c "import base64,json;print(json.dumps({'file_name':'kb.pdf','data':base64.b64encode(open('server/importer/fixtures/khatabook-sample.pdf','rb').read()).decode()}))" > /tmp/pdf.json
-          curl -fs -X POST localhost:3000/api/import/preview -H 'content-type: application/json' --data @/tmp/pdf.json | head -c 300 | tee /tmp/imp.json; echo
+          curl -fs $J -X POST localhost:3000/api/import/preview -H 'content-type: application/json' --data @/tmp/pdf.json | head -c 300 | tee /tmp/imp.json; echo
           grep -q '"format":"khatabook_pdf"' /tmp/imp.json
           echo "--- Excel import works inside the image"
           python3 -c "import base64,json;print(json.dumps({'file_name':'old.xls','data':base64.b64encode(open('server/importer/fixtures/old-excel.xls','rb').read()).decode()}))" > /tmp/xls.json
-          curl -fs -X POST localhost:3000/api/import/preview -H 'content-type: application/json' --data @/tmp/xls.json | grep -q '"format":"xls"'
+          curl -fs $J -X POST localhost:3000/api/import/preview -H 'content-type: application/json' --data @/tmp/xls.json | grep -q '"format":"xls"'
           echo "--- server log"
           docker logs munim
           docker rm -f munim
@@ -81,6 +86,8 @@ jobs:
           docker volume create munim-data
           docker run -d --name munim -p 3000:3000 -e DEMO_MODE=per_visitor -v munim-data:/app/data munim:test
           for i in $(seq 1 30); do curl -fs localhost:3000/api/health && break; sleep 1; done
+          curl -fs -c /tmp/a -b /tmp/a -X POST localhost:3000/api/auth/demo > /dev/null
+          curl -fs -c /tmp/b -b /tmp/b -X POST localhost:3000/api/auth/demo > /dev/null
           curl -fs -c /tmp/a -b /tmp/a -X POST localhost:3000/api/command -H 'content-type: application/json' -d '{"text":"Ramesh ne 120 udhaar liya"}' > /dev/null
           A=$(curl -fs -c /tmp/a -b /tmp/a localhost:3000/api/state)
           B=$(curl -fs -c /tmp/b -b /tmp/b localhost:3000/api/state)
