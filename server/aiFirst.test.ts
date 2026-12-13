@@ -25,6 +25,21 @@ describe("AI first, rules as fallback", () => {
     }
   });
 
+  it("doesn't wait long for a slow AI when the rules are sure; waits for hard sentences", async () => {
+    const slow = (ms: number, r: unknown) => async () => { await new Promise((x) => setTimeout(x, ms)); return r as never; };
+    Flow.AI_WAIT_WHEN_SURE_MS = 100;
+    try {
+      let t = Date.now();
+      const r1 = await say(flowWith(slow(800, null)), "Ramesh ne 120 ka saaman liya udhaar");
+      expect(r1.reply).toMatch(/Ramesh ke 120/);
+      expect(Date.now() - t).toBeLessThan(500);
+      t = Date.now();
+      const r2 = await say(flowWith(slow(400, { ...base, intent: "add_credit", customer_name: "Ramesh", amount: 200, confidence: 0.9 })), "રમેશે 200 રૂપિયાનો સામાન લીધો");
+      expect(r2.reply).toMatch(/Ramesh ke 200/);
+      expect(Date.now() - t).toBeGreaterThanOrEqual(350);
+    } finally { Flow.AI_WAIT_WHEN_SURE_MS = 2000; }
+  });
+
   it("asks when the AI and the rules hear different amounts", async () => {
     const f = flowWith(async () => ({ ...base, intent: "add_credit", customer_name: "Ramesh", amount: 210, confidence: 0.9 }));
     const r = await say(f, "Ramesh ne 120 ka saaman liya udhaar");
@@ -75,9 +90,32 @@ describe("Gemini intent parser", () => {
     expect(Date.now() - t).toBeLessThan(1000);
   });
 
+  it("on 'too many requests' switches to the next model, then skips the AI while all are cooling down", async () => {
+    let t = 0;
+    const seen: string[] = [];
+    const limited = () => new Response('{"error":{"message":"Rate limit exceeded (limit: 15 requests per minute on Free Tier). Please retry in 40s"}}', { status: 429 });
+    const p = createGeminiIntentParser("GK", ["a", "b"], { now: () => t, fetchImpl: (async (_u: string, init: RequestInit) => {
+      const m = JSON.parse(String(init.body)).model; seen.push(m);
+      return m === "a" ? limited() : reply(ok);
+    }) as unknown as typeof fetch });
+    expect(await p("x", [])).toMatchObject({ intent: "record_payment" });
+    expect(seen).toEqual(["a", "b"]);
+    seen.length = 0;
+    expect(await p("x", [])).toMatchObject({ intent: "record_payment" });
+    expect(seen).toEqual(["b"]); // a is cooling down: not asked again
+    const allLimited = createGeminiIntentParser("GK", ["a"], { now: () => t, fetchImpl: (async () => { seen.push("call"); return limited(); }) as unknown as typeof fetch });
+    seen.length = 0;
+    expect(await allLimited("x", [])).toBeNull();
+    expect(await allLimited("x", [])).toBeNull();
+    expect(seen).toEqual(["call"]); // second time: no request at all
+    t += 41_000;
+    await allLimited("x", []);
+    expect(seen).toEqual(["call", "call"]); // after the wait it tries again
+  });
+
   it("returns null (→ rules) on errors, bad JSON or a timeout", async () => {
     const mk = (f: () => Promise<Response>, timeoutMs = 4000) => createGeminiIntentParser("GK", "m", { timeoutMs, fetchImpl: f as unknown as typeof fetch });
-    expect(await mk(async () => new Response("{}", { status: 429 }))("x", [])).toBeNull(); // busy twice
+    expect(await mk(async () => new Response("{}", { status: 429 }))("x", [])).toBeNull(); // limit reached
     expect(await mk(async () => new Response("{}", { status: 400 }))("x", [])).toBeNull();
     expect(await mk(async () => new Response(JSON.stringify({ steps: [{ type: "model_output", content: [{ type: "text", text: "not json" }] }] })))("x", [])).toBeNull();
     const slow = mk((async (_u: string, init: RequestInit) => new Promise((_r, rej) => init.signal!.addEventListener("abort", () => rej(Object.assign(new Error("t"), { name: "TimeoutError" }))))) as never, 50);

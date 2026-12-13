@@ -52,10 +52,13 @@ export function readConfig(env = process.env): AppConfig {
  */
 export function createApp(ledger: DB | CtxProvider, config: AppConfig = readConfig(), llm: LlmParse | null = null, opts: { photo?: PhotoReader | null; photoEngine?: string | null; payLinks?: PayLinks | null; razorpay?: Razorpay | null; ai?: { engine: string; first: boolean } | null } = {}) {
   const provider: CtxProvider = "get" in ledger && "prepare" in ledger ? ledger : sharedProvider(ledger as DB, llm);
+  // Limits count per shop / demo visitor, not per IP: at an event everyone shares one Wi-Fi address.
   const sttLimit = new RateLimiter(config.perMinute ?? 20, config.perDay ?? 1000);
-  const llmLimit = new RateLimiter(config.perMinute ?? 20, config.perDay ?? 1000);
+  const llmLimit = new RateLimiter((config.perMinute ?? 20) * 2, (config.perDay ?? 1000) * 5);
   // Every reply is spoken, so TTS gets twice the STT allowance.
-  const ttsLimit = new RateLimiter((config.perMinute ?? 20) * 2, (config.perDay ?? 1000) * 2);
+  const photoLimit = new RateLimiter(config.perMinute ?? 20, config.perDay ?? 1000);
+  const ttsLimit = new RateLimiter((config.perMinute ?? 20) * 3, (config.perDay ?? 1000) * 5);
+  const who = (req: express.Request) => provider.keyOf?.(req) ?? req.ip ?? "?";
   const ttsCache = new AudioCache();
   const accounts = provider instanceof AccountProvider ? provider.accounts : null;
   const wisprBridge = bridgeAvailable();
@@ -89,7 +92,8 @@ export function createApp(ledger: DB | CtxProvider, config: AppConfig = readConf
     if (lang === "mr") return `${name ? `${name} ne` : ""} ${amt} rupaye dile. Bill che paise milale.`.trim();
     return `${name ? `${name} ne` : ""} ${amt} rupaye de diye. Bill ka payment mil gaya.`.trim();
   };
-  const otpLimit = new RateLimiter(5, 2000);
+  // Per IP: generous, since a venue shares one address; each phone number has its own resend wait and daily cap.
+  const otpLimit = new RateLimiter(40, 5000);
   const app = express();
   app.set("trust proxy", 1); // real client IP behind Railway/Render proxies
   app.use("/api/stt", express.json({ limit: "8mb" }));
@@ -137,7 +141,7 @@ export function createApp(ledger: DB | CtxProvider, config: AppConfig = readConf
   app.post("/api/stt", async (req, res) => {
     const { store } = provider.get(req);
     if (!config.wisprKey) return res.status(501).json({ error: "key not set" });
-    if (!sttLimit.allow(req.ip ?? "?")) return res.status(429).json({ error: "rate limited" });
+    if (!sttLimit.allow(who(req))) return res.status(429).json({ error: "rate limited" });
     const audio = typeof req.body?.audio === "string" ? req.body.audio.replace(/^data:[^,]*,/, "") : "";
     if (!audio) return res.status(400).json({ error: "no audio" });
     const lang = ["hi", "mr", "en"].includes(req.body?.lang) ? req.body.lang : store.shop().reply_language;
@@ -452,7 +456,8 @@ export function createApp(ledger: DB | CtxProvider, config: AppConfig = readConf
         day_start: typeof b.day_start === "string" ? b.day_start : null,
         choice: b.choice ?? null,
         // Over the limit: rules only, no LLM call.
-        allow_llm: !!llm && llmLimit.allow(req.ip ?? "?"),
+        // Only a new sentence can use the AI; taps and answers to questions don't count.
+        allow_llm: !!llm && !b.choice && !b.draft && !!String(b.text ?? "").trim() && llmLimit.allow(who(req)),
       }));
       if (rzp) await withRazorpay(req, b, step);
       if (offlineKey) {
@@ -500,7 +505,7 @@ export function createApp(ledger: DB | CtxProvider, config: AppConfig = readConf
     const cacheKey = `${lang}|${pace}|${text}`;
     let audio = ttsCache.get(cacheKey);
     if (!audio) {
-      if (!ttsLimit.allow(req.ip ?? "?")) return res.status(429).json({ error: "rate limited" });
+      if (!ttsLimit.allow(who(req))) return res.status(429).json({ error: "rate limited" });
       try {
         const t0 = Date.now();
         audio = await synthesizeSarvam({ apiKey: config.sarvamKey, model: config.sarvamModel || "bulbul:v3", speaker: config.sarvamSpeaker || undefined }, text, lang, pace);
@@ -518,7 +523,7 @@ export function createApp(ledger: DB | CtxProvider, config: AppConfig = readConf
   // Rule parser only (debug / text box).
   app.post("/api/parse", (req, res) => {
     const { store } = provider.get(req);
-    if (!llmLimit.allow(req.ip ?? "?")) return res.status(429).json({ error: "rate limited" });
+    if (!llmLimit.allow(who(req))) return res.status(429).json({ error: "rate limited" });
     const text = String(req.body?.text ?? "");
     const names = store.customers().flatMap((c) => [c.name, ...c.aliases]);
     res.json(parseCommand(text, names));
@@ -534,7 +539,7 @@ export function createApp(ledger: DB | CtxProvider, config: AppConfig = readConf
       const data = new Uint8Array(Buffer.from(String(req.body?.data ?? "").replace(/^data:[^,]*,/, ""), "base64"));
       // A khata photo costs an LLM call: same per-IP limit as the LLM parser.
       const photo = opts.photo ? (async (b64: string, type: Parameters<PhotoReader>[1]) => {
-        if (!llmLimit.allow(req.ip ?? "?")) throw new ImportError("Abhi bahut photos bheji gayi hain, thodi der baad koshish karein.");
+        if (!photoLimit.allow(who(req))) throw new ImportError("Abhi bahut photos bheji gayi hain, thodi der baad koshish karein.");
         return opts.photo!(b64, type);
       }) : null;
       const parsed = await parseImportFile(fileName, data, photo);

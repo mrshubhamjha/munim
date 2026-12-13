@@ -98,7 +98,13 @@ export const R = {
     min
       ? { hi: `${inr(min)} se zyada kisi ka udhaar baaki nahi.`, mr: `${inr(min)} peksha jasta konachi baaki nahi.`, en: `Nobody owes more than ${inr(min)}.` }[l]
       : { hi: "Kisi ka udhaar baaki nahi, reminder ki zaroorat nahi.", mr: "Konachi baaki nahi, reminder nako.", en: "Nobody owes anything, no reminders needed." }[l],
-  summary: (l: Lang, s: { credit: number; creditCount: number; payment: number; paymentCount: number; total: number; people: number; top: { name: string; balance: number } | null }) => {
+  whoOwes: (l: Lang, people: { name: string; balance: number }[]) => {
+    const list = people.map((p) => `${p.name} ${inr(p.balance)}`).join(", ");
+    return ({ hi: `Sabse zyada: ${list}.`, mr: `Sarvat jast: ${list}.`, en: `Most: ${list}.` })[l];
+  },
+  summary: (l: Lang, s: { credit: number; creditCount: number; payment: number; paymentCount: number; total: number; people: number; top: { name: string; balance: number } | null }, yesterday = false) =>
+    yesterday ? toYesterday(l, summaryText(l, s)) : summaryText(l, s),
+  summaryToday: (l: Lang, s: { credit: number; creditCount: number; payment: number; paymentCount: number; total: number; people: number; top: { name: string; balance: number } | null }) => {
     const parts: string[] = [];
     if (s.creditCount === 0 && s.paymentCount === 0) {
       parts.push({ hi: "Aaj koi entry nahi hui.", mr: "Aaj kahi entry zali nahi.", en: "No entries today." }[l]);
@@ -173,4 +179,14 @@ export function upiLink(upiId: string, shopName: string, amount: number, custome
 export function waLink(phone: string, message: string): string {
   const digits = phone.replace(/\D/g, "").replace(/^(91)?(?=\d{10}$)/, "");
   return `https://wa.me/91${digits}?text=${encodeURIComponent(message)}`;
+}
+
+function summaryText(l: Lang, s: Parameters<typeof R.summaryToday>[1]): string {
+  return R.summaryToday(l, s);
+}
+
+/** The same summary, worded for yesterday ("Kal 300 rupaye udhaar gaye…"). */
+function toYesterday(l: Lang, text: string): string {
+  if (l === "en") return text.replace(/\bToday\b/g, "Yesterday").replace(/\btoday\b/g, "yesterday");
+  return text.replace(/\bAaj\b/g, l === "mr" ? "Kaal" : "Kal");
 }

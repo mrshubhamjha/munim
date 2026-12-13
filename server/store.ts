@@ -186,7 +186,7 @@ export class Store {
   }
 
   /** Today's numbers for the closing-time summary. `sinceSql` is local midnight as UTC "YYYY-MM-DD HH:MM:SS". */
-  daySummary(sinceSql: string): DaySummary {
+  daySummary(sinceSql: string, untilSql: string | null = null): DaySummary {
     const row = this.db
       .prepare(
         `SELECT
@@ -195,9 +195,9 @@ export class Store {
            COALESCE(SUM(CASE WHEN type='payment' THEN amount_paise END),0) AS payment_paise,
            COALESCE(SUM(CASE WHEN type='payment' THEN 1 END),0) AS payment_count,
            COUNT(DISTINCT customer_id) AS customers_today
-         FROM entries WHERE deleted_at IS NULL AND source != 'seed' AND import_id IS NULL AND created_at >= ?`,
+         FROM entries WHERE deleted_at IS NULL AND source != 'seed' AND import_id IS NULL AND created_at >= ? AND created_at < ?`,
       )
-      .get(sinceSql) as Omit<DaySummary, "total_paise" | "customers_with_due" | "top_due">;
+      .get(sinceSql, untilSql ?? "9999-12-31 23:59:59") as Omit<DaySummary, "total_paise" | "customers_with_due" | "top_due">;
     const cs = this.customers().filter((c) => c.balance_paise > 0).sort((a, b) => b.balance_paise - a.balance_paise);
     return {
       ...row,

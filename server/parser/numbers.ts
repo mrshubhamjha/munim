@@ -90,6 +90,9 @@ const STANDALONE_FRACTIONS: Record<string, number> = {};
 for (const w of ["dedh", "derh", "dedd", "deed", "did", "dirh"]) STANDALONE_FRACTIONS[key(w)] = 1.5;
 for (const w of ["dhai", "dhaai", "adhai", "adich", "adhich", "adeech"]) STANDALONE_FRACTIONS[key(w)] = 2.5;
 
+/** "adha" (half) is a number only right before sau/hazaar ("adha sau" = 50); "adha kilo" stays a quantity. */
+const HALF = new Set(["adha", "aadha", "aadhaa", "adhaa", "aadhe", "adhe", "aada", "half"].map((w) => key(w)));
+
 /** "do" (2) is also the verb "give/do" ("likh do", "hata do"); only count it next to a multiplier or fraction. */
 const WEAK_NUMBERS = new Set([key("do"), key("dho")]);
 
@@ -213,6 +216,9 @@ function evaluate(toks: Tok[]): number | null {
 /** Find every number phrase in a token list. */
 export function findNumbers(tokens: string[]): NumberPhrase[] {
   const cls = tokens.map(classify);
+  for (let n = 0; n + 1 < cls.length; n++) {
+    if (cls[n].t === "other" && HALF.has(key(tokens[n])) && cls[n + 1].t === "mul") cls[n] = { t: "frac", v: 0.5 };
+  }
   const out: NumberPhrase[] = [];
   let i = 0;
   while (i < cls.length) {

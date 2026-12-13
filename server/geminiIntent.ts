@@ -47,7 +47,8 @@ Choose one intent:
 - make_bill: the shopkeeper lists items with prices and wants a bill ("… bill banao"). Fill items (name in Roman script, qty_text as said, amount in rupees for that line) and stated_total if a total was said.
 - ask_balance: how much one customer owes. ask_total: how much everyone owes in total.
 - send_reminder: remind one customer to pay. remind_all: remind everyone who owes.
-- ask_summary: today's hisaab / summary.
+- ask_summary: today's hisaab / summary (put "yesterday" in note for yesterday's: "kal ka hisaab").
+- ask_total with note "list": who owes / "kis kis ka baaki hai".
 - set_phone: save or ask a customer's phone number (put the 10-digit number in phone if said).
 - correction: fix the amount of the last entry ("nahi, 120 nahi 210"), no customer named.
 - undo: remove the last entry. confirm_yes / confirm_no: a bare yes / no.
@@ -62,24 +63,37 @@ type Interaction = { status?: string; steps?: { type?: string; content?: { type?
 /** Intent plus, for a bill, its items. */
 export type AiIntent = Intent & { bill?: { items: BillItem[]; stated_total: number | null } | null; phone?: string | null };
 
-export function createGeminiIntentParser(apiKey: string, model: string, opts: { timeoutMs?: number; hedgeMs?: number; fetchImpl?: typeof fetch } = {}): LlmParse {
+/** Thrown when Gemini says "too many requests" for a model; carries how long to wait. */
+class Limited extends Error { constructor(public waitMs: number) { super("rate limited"); } }
+
+export function createGeminiIntentParser(apiKey: string, model: string | string[], opts: { timeoutMs?: number; hedgeMs?: number; fetchImpl?: typeof fetch; now?: () => number } = {}): LlmParse {
   const timeoutMs = opts.timeoutMs ?? 6000;
   const hedgeMs = opts.hedgeMs ?? 2500;
   const doFetch = opts.fetchImpl ?? fetch;
+  const now = opts.now ?? Date.now;
+  const models = (Array.isArray(model) ? model : [model]).filter(Boolean);
+  /** Model → time until which Google said "too many requests" (each model has its own limit). */
+  const coolUntil = new Map<string, number>();
+  const ready = () => models.filter((m) => (coolUntil.get(m) ?? 0) <= now());
 
-  /** One request. Resolves with the reading, null if not usable, or throws if Gemini is busy / unreachable. */
-  const attempt = async (text: string, known: string, signal: AbortSignal): Promise<AiIntent | null> => {
+  /** One request. Resolves with the reading, null if not usable; throws Limited, or if Gemini is busy / unreachable. */
+  const attempt = async (m: string, text: string, known: string, signal: AbortSignal): Promise<AiIntent | null> => {
     const res = await doFetch(GEMINI_INTENT_URL, {
       method: "POST",
       headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey, "Api-Revision": "2026-05-20" },
       body: JSON.stringify({
-        model, store: false,
+        model: m, store: false,
         input: [{ type: "text", text: `${SYSTEM}\n\nKnown customers:\n${known}\n\nSentence: ${text}` }],
         response_format: { type: "text", mime_type: "application/json", schema: SCHEMA },
       }),
       signal,
     });
-    if (res.status === 429 || res.status >= 500) throw new Error(`busy ${res.status}`);
+    if (res.status === 429) {
+      const body = await res.text().catch(() => "");
+      const secs = Number(/retry in (\d+(?:\.\d+)?)s/i.exec(body)?.[1] ?? res.headers.get("retry-after") ?? 30);
+      throw new Limited(Math.min(120, Math.max(5, Number.isFinite(secs) ? secs : 30)) * 1000);
+    }
+    if (res.status >= 500) throw new Error(`busy ${res.status}`);
     if (!res.ok) return null;
     const data = (await res.json().catch(() => null)) as Interaction | null;
     const out = (data?.steps ?? []).filter((s) => s.type === "model_output").flatMap((s) => s.content ?? []).map((c) => c.text ?? "").join("");
@@ -90,28 +104,38 @@ export function createGeminiIntentParser(apiKey: string, model: string, opts: { 
   };
 
   return async (text: string, customers: Customer[]): Promise<AiIntent | null> => {
+    if (!ready().length) return null; // every model is cooling down: rules answer right away
     const known = customers.slice(0, 300).map((c) => [c.name, c.tag, ...c.aliases].filter(Boolean).join(" / ")).join("\n") || "(none yet)";
-    const t0 = Date.now();
+    const t0 = now();
     const ctl = new AbortController();
     const overall = setTimeout(() => ctl.abort(), timeoutMs);
-    // Ask once; if there's no answer within hedgeMs (or Gemini is busy), ask again and take whichever answers first.
+    let used = "";
+    // Ask once; if there's no answer within hedgeMs, or Gemini is busy, ask again (another model if this one hit its limit).
     const result = await new Promise<AiIntent | null>((resolve) => {
-      let pending = 0, done = false, second = false;
+      let pending = 0, done = false, tries = 0;
       const finish = (r: AiIntent | null) => { if (!done) { done = true; resolve(r); } };
-      const launch = () => {
-        pending++;
-        attempt(text, known, ctl.signal).then((r) => { pending--; if (r) finish(r); else if (pending === 0 && second) finish(null); else if (!second) { second = true; launch(); } })
-          .catch(() => { pending--; if (!second && !ctl.signal.aborted) { second = true; launch(); } else if (pending === 0) finish(null); });
+      const launch = (): boolean => {
+        const m = ready()[tries % Math.max(1, ready().length)] ?? ready()[0];
+        if (!m || tries >= 3 || ctl.signal.aborted) return false;
+        tries++; pending++;
+        attempt(m, text, known, ctl.signal)
+          .then((r) => { pending--; if (r) { used = m; finish(r); } else if (pending === 0) finish(null); })
+          .catch((e) => {
+            pending--;
+            if (e instanceof Limited) coolUntil.set(m, now() + e.waitMs);
+            if (!launch() && pending === 0) finish(null);
+          });
+        return true;
       };
-      launch();
-      const hedge = setTimeout(() => { if (!done && !second) { second = true; launch(); } }, hedgeMs);
+      if (!launch()) finish(null);
+      const hedge = setTimeout(() => { if (!done && tries < 2) launch(); }, hedgeMs);
       ctl.signal.addEventListener("abort", () => { clearTimeout(hedge); finish(null); });
     });
     clearTimeout(overall);
     ctl.abort();
-    const ms = Date.now() - t0;
-    if (!result) console.warn(`[ai] gemini gave no answer in ${ms}ms, using rules`);
-    else console.log(`[ai] gemini ${ms}ms → ${result.bill ? "make_bill" : result.intent}${result.customer_name ? ` ${result.customer_name}` : ""}${result.amount != null ? ` ${result.amount}` : ""} (${result.confidence.toFixed(2)})`);
+    const ms = now() - t0;
+    if (!result) console.warn(`[ai] gemini gave no answer in ${ms}ms${ready().length ? "" : " (free-tier limit reached; rules for now)"}, using rules`);
+    else console.log(`[ai] gemini ${ms}ms${models.length > 1 ? ` (${used})` : ""} → ${result.bill ? "make_bill" : result.intent}${result.customer_name ? ` ${result.customer_name}` : ""}${result.amount != null ? ` ${result.amount}` : ""} (${result.confidence.toFixed(2)})`);
     return result;
   };
 }

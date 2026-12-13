@@ -20,7 +20,7 @@ const geminiAiKey = (process.env.GEMINI_API_KEY || "").trim();
 const aiFirstOn = !!geminiAiKey && (process.env.AI_FIRST || "").trim().toLowerCase() !== "off";
 const aiModel = (process.env.GEMINI_INTENT_MODEL || "gemini-3.5-flash-lite").trim();
 const llm = aiFirstOn
-  ? Object.assign(createGeminiIntentParser(geminiAiKey, aiModel), { aiFirst: true })
+  ? Object.assign(createGeminiIntentParser(geminiAiKey, [aiModel, ...(process.env.GEMINI_INTENT_FALLBACK_MODELS ?? "gemini-3.1-flash-lite").split(",").map((m) => m.trim()).filter((m) => m && m !== aiModel)]), { aiFirst: true })
   : config.llmKey ? createLlmParser(config.llmKey, config.llmModel) : null;
 // DEMO_MODE=per_visitor (public link): every visitor gets a private copy of the demo shop.
 const perVisitor = (process.env.DEMO_MODE || "").trim() === "per_visitor";

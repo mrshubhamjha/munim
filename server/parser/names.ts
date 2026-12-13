@@ -89,7 +89,10 @@ export function nameScore(heard: string, known: string): number {
     const jw = jaroWinkler(a, c);
     const lev = 1 - levenshtein(a, c) / Math.max(a.length, c.length);
     let s = (jw + lev) / 2;
-    if (phoneticKey(a) === phoneticKey(c)) s = Math.max(s, 0.9);
+    // Same sound ("Pinki" / "Pinky"). With only two consonants ("Mohan" / "Munna" are both M-N)
+    // that's too little to go on: ask instead of matching.
+    const pk = phoneticKey(a);
+    if (pk === phoneticKey(c)) s = Math.max(s, pk.length >= 3 ? 0.9 : 0.8);
     if (a === c) s = c === b ? 1 : 0.97;
     best = Math.max(best, s);
   }

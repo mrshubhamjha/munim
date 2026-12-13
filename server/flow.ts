@@ -95,6 +95,9 @@ export class Flow {
   private origin: string | null = (process.env.PUBLIC_URL || "").trim() || null;
 
   /** aiFirst: the AI reads every sentence first and the rules are the fallback (else rules first, AI only when unsure). */
+  /** How long to wait for the AI when the rules have already understood the sentence. */
+  static AI_WAIT_WHEN_SURE_MS = 2000;
+
   constructor(private store: Store, private llm: LlmParse | null = null, private aiFirst = !!(llm as { aiFirst?: boolean } | null)?.aiFirst) {}
 
   /** Makes /p/<code> short links for pay pages (set by the server). */
@@ -144,7 +147,13 @@ export class Flow {
     if (this.llm && this.aiFirst && input.allow_llm !== false) {
       // AI first: Gemini reads the sentence; the rules are the fallback.
       try {
-        const ai = await this.llm(text, customers);
+        // The rules are already sure: don't keep the shop waiting if the AI is slow today.
+        const rulesSure = rules.intent !== "unknown" && rules.confidence >= 0.8;
+        const aiCall = this.llm(text, customers);
+        const ai = rulesSure
+          ? await Promise.race([aiCall, new Promise<null>((r) => setTimeout(() => r(null), Flow.AI_WAIT_WHEN_SURE_MS))])
+          : await aiCall;
+        if (rulesSure && ai === null) aiCall.catch(() => undefined);
         if (ai?.bill && ai.bill.items.length) {
           aiBill = ai.bill;
           parsed = { ...rules, customer_name: ai.customer_name ?? rules.customer_name };
@@ -194,12 +203,18 @@ export class Flow {
     switch (parsed.intent) {
       case "ask_total": {
         const t = this.store.totals();
-        return { type: "answer", reply: R.total(l, t.total_paise / 100, t.customers_with_due), total_paise: t.total_paise, people: t.customers_with_due };
+        let reply = R.total(l, t.total_paise / 100, t.customers_with_due);
+        // "Kis kis ka baaki hai?": name the people, biggest first.
+        if (parsed.note === "list" || /\b(kis kis|kaun kaun|kin kin|who owes|kon kon)\b/i.test(text)) {
+          const top = this.store.customers().filter((c) => c.balance_paise > 0).sort((a, b) => b.balance_paise - a.balance_paise).slice(0, 5);
+          if (top.length) reply += " " + R.whoOwes(l, top.map((c) => ({ name: c.name, balance: c.balance_paise / 100 })));
+        }
+        return { type: "answer", reply, total_paise: t.total_paise, people: t.customers_with_due };
       }
       case "remind_all":
         return this.remindAll(parsed.amount);
       case "ask_summary":
-        return this.summary(input.day_start ?? null);
+        return this.summary(input.day_start ?? null, parsed.note === "yesterday" || /\b(kal|kaal|yesterday)\b/i.test(text));
       case "undo":
         return this.undoLast();
       case "correction":
@@ -466,15 +481,18 @@ export class Flow {
   }
 
   /** Closing-time summary of today's entries. */
-  summary(dayStart: string | null): Step {
-    const s = this.store.daySummary(toSqlTime(dayStart));
+  summary(dayStart: string | null, yesterday = false): Step {
+    const start = toSqlTime(dayStart);
+    const s = yesterday
+      ? this.store.daySummary(toSqlTime(new Date(Date.parse(start.replace(" ", "T") + "Z") - 86_400_000).toISOString()), start)
+      : this.store.daySummary(start);
     const top = s.top_due[0];
     const reply = R.summary(this.lang(), {
       credit: s.credit_paise / 100, creditCount: s.credit_count,
       payment: s.payment_paise / 100, paymentCount: s.payment_count,
       total: s.total_paise / 100, people: s.customers_with_due,
       top: top ? { name: top.name, balance: top.balance_paise / 100 } : null,
-    });
+    }, yesterday);
     return { type: "summary", reply, summary: s };
   }
 

@@ -121,3 +121,13 @@ describe("parsePhone", () => {
   it("rejects short numbers", () => expect(parsePhone("12345")).toBeNull());
   it("returns null for skip", () => expect(parsePhone("skip")).toBeNull());
 });
+
+describe("half before sau / hazaar", () => {
+  it("adha sau = 50, aadhe hazaar = 500, but adha kilo is not an amount", () => {
+    expect(parseAmount("adha sau")).toBe(50);
+    expect(parseAmount("Rakesh ka aadha sau baaki")).toBe(50);
+    expect(parseAmount("aadhe hazaar")).toBe(500);
+    expect(parseAmount("adha kilo")).toBeNull();
+    expect(parseAmount("dedh sau")).toBe(150);
+  });
+});

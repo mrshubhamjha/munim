@@ -192,6 +192,8 @@ export function parseCommand(text: string, knownNames: string[] = []): Intent {
   const today = has(keys, KW.today).length;
   const summaryWord = has(keys, KW.summary).length;
   const summaryPhrase = hasPhrase(joined, PHRASES.summary).length + (keys.includes(key("summary")) ? 1 : 0);
+  const yesterday = has(keys, ["kal", "kaal", "kalka", "kalcha", "kalchi", "kalche", "yesterday", "yesterdays"]).length;
+  const whoAll = has(keys, ["kis", "kin", "kaun", "kon", "who", "kunacha", "kunala"]).length;
   const undo = has(keys, KW.undo).length + hasPhrase(joined, PHRASES.undo).length;
   const yes = has(keys, KW.yes).length;
   const no = has(keys, KW.no).length;
@@ -223,6 +225,16 @@ export function parseCommand(text: string, knownNames: string[] = []): Intent {
   // --- reminder
   if (reminder > 0) {
     return { ...base, intent: "send_reminder", amount: null, amount_alternatives: [], note: null, confidence: nm.name ? 0.92 : 0.6 };
+  }
+
+  // --- yesterday's summary: "kal ka hisaab" ("kal" is not the customer Kallu here)
+  if (yesterday > 0 && summaryWord > 0 && amt.amount === null && credit + payment === 0 && (!nm.name || key(nm.name).startsWith(key("kal")))) {
+    return { ...empty, intent: "ask_summary", note: "yesterday", confidence: 0.9 };
+  }
+
+  // --- who owes: "kis kis ka baaki hai", "kaun kaun dena hai", "who owes"
+  if (whoAll > 0 && (ask > 0 || owesWord(keys)) && amt.amount === null && payment === 0) {
+    return { ...empty, intent: "ask_total", note: "list", confidence: 0.9 };
   }
 
   // --- daily summary: "Aaj ka hisaab batao", "Aaj kitna hua?", "Din ka summary"
@@ -294,4 +306,9 @@ function extractNote(tokens: string[], keys: string[], used: Set<number>, phrase
   });
   if (words.length === 0) return null;
   return words.slice(0, 4).join(" ");
+}
+
+/** "owes", "dena", "dene" also ask who owes money. */
+function owesWord(keys: string[]): boolean {
+  return keys.some((k) => ["owe", "owes", "dena", "dene", "deni", "udhaar", "udhar", "baaki", "baki"].map((w) => key(w)).includes(k));
 }
