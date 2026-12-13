@@ -186,13 +186,18 @@ describe("Razorpay sales and reminders", () => {
     expect(db.prepare("SELECT COUNT(*) n FROM sales WHERE source='razorpay'").get()).toEqual({ n: 0 }); // paying old udhaar isn't a new sale
   });
 
-  it("'Sabko reminder bhejo' gives each customer their own Razorpay link", async () => {
-    const fake = fakeRzp(); const { post } = await start(fake);
+  it("'Sabko reminder bhejo' makes no new links (test mode has 30), but reuses a customer's open one", async () => {
+    const fake = fakeRzp(); const { post, get } = await start(fake);
+    const ramesh = (await get("/api/customers")).body.find((c: { name: string }) => c.name === "Ramesh");
+    const one = await post("/api/reminders", { customer_id: ramesh.id });
+    expect(one.body.pay_link_id).toBeTruthy();
     const r = await post("/api/command", { text: "Sabko reminder bhejo" });
     expect(r.body.type).toBe("bulk_reminder");
-    const links = r.body.items.map((i: { message: string }) => i.message.match(/http:\/\/\S+\/r\/\w+/)?.[0]);
-    expect(links.every(Boolean)).toBe(true);
-    expect(new Set(links).size).toBe(links.length);
+    const withLink = r.body.items.filter((i: { message: string }) => /\/r\/\w+/.test(i.message));
+    expect(withLink).toHaveLength(1);
+    expect(withLink[0].message).toContain(`/r/${one.body.pay_link_id.replace("plink_", "")} `);
+    const again = await post("/api/reminders", { customer_id: ramesh.id });
+    expect(again.body.pay_link_id).toBe(one.body.pay_link_id); // same amount: same link
   });
 });
 
@@ -237,5 +242,23 @@ describe("bill sent on WhatsApp by voice", () => {
     expect(r.body.type).toBe("reminder");
     expect(decodeURIComponent(r.body.wa_link)).toMatch(/\/r\/1\b/);
     expect(fake.seen.filter((x) => x.url === "/payment_links").length).toBe(links);
+  });
+});
+
+describe("saving test-mode links", async () => {
+  const { Razorpay } = await import("./razorpay");
+  it("reuses an open reminder link and stops asking after 'limit reached'", async () => {
+    let made = 0;
+    const fetchImpl = (async () => {
+      made++;
+      if (made > 1) return new Response(JSON.stringify({ error: { description: "test mode limit of 30 reached for payment_link" } }), { status: 400 });
+      return new Response(JSON.stringify({ id: "plink_1", short_url: "https://rzp.io/x", status: "created" }));
+    }) as unknown as typeof fetch;
+    const r = new Razorpay({ keyId: "rzp_test_x", keySecret: "s" } as never, ":memory:", fetchImpl);
+    const row = await r.createBillLink({ shopKey: "s1", amountPaise: 12000, description: "d", customerId: 7, customerName: "Ramesh", shopName: "S", kind: "due" });
+    expect(r.openDueLink("s1", 7, 12000)?.link_id).toBe(row.link_id);
+    expect(r.openDueLink("s1", 7, 13000)).toBeNull();
+    await expect(r.createBillLink({ shopKey: "s1", amountPaise: 500, description: "d", customerId: null, customerName: null, shopName: "S" })).rejects.toThrow(/limit/);
+    expect(r.limited).toBe(true);
   });
 });

@@ -87,11 +87,25 @@ export class Razorpay {
     }
     const data = await res.json().catch(() => ({})) as T & { error?: { description?: string } };
     if (res.status === 401) throw new RazorpayError("Razorpay keys galat hain.", 401);
-    if (!res.ok) throw new RazorpayError(data.error?.description || `Razorpay error ${res.status}`, res.status);
+    if (!res.ok) {
+      const why = data.error?.description || `Razorpay error ${res.status}`;
+      if (/limit .*reached/i.test(why)) this.limitedUntil = this.now() + 10 * 60_000;
+      throw new RazorpayError(why, res.status);
+    }
     return data;
   }
 
   /** A payment link for one bill. */
+  /** Until when Razorpay said "limit reached" (test mode allows 30 links): don't ask again before then. */
+  private limitedUntil = 0;
+  get limited(): boolean { return this.now() < this.limitedUntil; }
+
+  /** An unpaid reminder link for this customer and amount from the last 6 days: reused instead of making a new one. */
+  openDueLink(shopKey: string, customerId: number, amountPaise: number): BillPayRow | null {
+    return (this.db.prepare("SELECT * FROM bill_pay WHERE kind='due' AND status='created' AND shop_key=? AND customer_id=? AND amount_paise=? AND created_at > ? ORDER BY created_at DESC LIMIT 1")
+      .get(shopKey, customerId, amountPaise, this.now() - 6 * 86_400_000) as BillPayRow | undefined) ?? null;
+  }
+
   async createBillLink(input: { shopKey: string; amountPaise: number; description: string; customerId: number | null; customerName: string | null; shopName: string; items?: unknown[] | null; kind?: "bill" | "due"; details?: unknown[] | null }): Promise<BillPayRow> {
     if (!Number.isInteger(input.amountPaise) || input.amountPaise < 100) throw new RazorpayError("Amount kam se kam ₹1 hona chahiye.", 400);
     const ref = `munim-${crypto.randomBytes(6).toString("hex")}`;

@@ -21,7 +21,7 @@ type Step =
   | { type: "reminder"; reply: string; wa_link: string; upi_link: string; message: string }
   | { type: "bulk_reminder"; reply: string; items: { customer_id: number; name: string; balance_paise: number; wa_link: string }[]; missing: { id: number; name: string; balance_paise: number }[] }
   | { type: "summary"; reply: string; summary: DaySummary }
-  | { type: "bill"; reply: string; customer_name: string | null; options: Option[]; draft: unknown; bill: { items: { name: string; qty_text: string | null; amount: number }[]; total: number; upi_link: string; wa_link: string; pay_link_id?: string | null; pay_url?: string | null } }
+  | { type: "bill"; reply: string; customer_name: string | null; options: Option[]; draft: unknown; bill: { items: { name: string; qty_text: string | null; amount: number }[]; total: number; upi_link: string; wa_link: string; pay_link_id?: string | null; pay_url?: string | null; auto_check?: boolean } }
   | { type: "undone"; reply: string }
   | { type: "corrected"; reply: string }
   | { type: "question"; reply: string; options: Option[]; draft: unknown; big?: boolean }
@@ -672,7 +672,9 @@ export function VoicePanel({ lang, engine, onChanged, wisprBridge = false, shopK
                   <div className="small muted bill-note">
                     {step.bill.pay_link_id
                       ? <>{paidLinks.includes(step.bill.pay_link_id) ? "✓ Paid" : <>Scan karke {rupees(Math.round(step.bill.total * 100))} pay karein · <span className="rzp-wait">payment ka intezaar…</span></>}</>
-                      : <>Scan karke exact {rupees(Math.round(step.bill.total * 100))} pay karein</>}
+                      : step.bill.auto_check === false
+                        ? <>Scan karke {rupees(Math.round(step.bill.total * 100))} pay karein · <span className="bill-manual">Payment apne aap check nahi hoga (Razorpay test limit). Paise milne par “Paise mil gaye” dabaiye.</span></>
+                        : <>Scan karke exact {rupees(Math.round(step.bill.total * 100))} pay karein</>}
                   </div>
                 </div>
                 <div className="bill-actions">

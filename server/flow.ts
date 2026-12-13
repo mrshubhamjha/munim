@@ -21,6 +21,8 @@ export const BillSchema = z.object({
   /** Razorpay payment link for this bill (when Razorpay keys are set). */
   pay_link_id: z.string().nullable().optional(),
   pay_url: z.string().nullable().optional(),
+  /** False when Razorpay couldn't make a link: payment won't be detected, the shop taps "Paise mil gaye". */
+  auto_check: z.boolean().optional(),
 });
 export type Bill = z.infer<typeof BillSchema>;
 export type Pending = z.infer<typeof PendingSchema>;

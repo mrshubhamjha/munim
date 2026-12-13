@@ -231,10 +231,12 @@ export function createApp(ledger: DB | CtxProvider, config: AppConfig = readConf
     if (!rzp) return;
     const { store } = provider.get(req);
     const shop = store.shop();
-    const make = async (customerId: number, name: string, paise: number) => rzp.createBillLink({
+    // Reuse an open link for the same person and amount: Razorpay test mode allows only 30 links in all.
+    const make = async (customerId: number, name: string, paise: number) => rzp.openDueLink(shopKey(req), customerId, paise) ?? rzp.createBillLink({
       shopKey: shopKey(req), amountPaise: paise, description: `${shop.name}: ${name} ka baaki udhaar`, customerId, customerName: name, shopName: shop.name, kind: "due",
       details: unpaidCredits(store.entriesFor(customerId), paise),
     });
+    if (rzp.limited) return;
     try {
       if (step.type === "reminder") {
         const c = step.customer as { id: number; name: string; balance_paise: number };
@@ -242,12 +244,11 @@ export function createApp(ledger: DB | CtxProvider, config: AppConfig = readConf
         const row = await make(c.id, c.name, c.balance_paise);
         Object.assign(step, swapPayUrl(String(step.message), String(step.wa_link ?? ""), billPageUrl(req, row.link_id)), { pay_url: row.short_url, pay_link_id: row.link_id });
       } else if (step.type === "bulk_reminder") {
-        const items = (step.items as { customer_id: number; name: string; balance_paise: number; message: string; wa_link: string }[]).slice(0, 25);
-        await Promise.all(items.map(async (it) => {
-          if (it.balance_paise < 100) return;
-          const row = await make(it.customer_id, it.name, it.balance_paise);
-          Object.assign(it, swapPayUrl(it.message, it.wa_link, billPageUrl(req, row.link_id)));
-        }));
+        // Reminding everyone: reuse open links only (no new ones), so one tap can't use up the link limit.
+        for (const it of step.items as { customer_id: number; balance_paise: number; message: string; wa_link: string }[]) {
+          const row = rzp.openDueLink(shopKey(req), it.customer_id, it.balance_paise);
+          if (row) Object.assign(it, swapPayUrl(it.message, it.wa_link, billPageUrl(req, row.link_id)));
+        }
       }
     } catch (e) {
       console.warn(`[razorpay] reminder link failed: ${(e as Error).message}`);
@@ -263,6 +264,8 @@ export function createApp(ledger: DB | CtxProvider, config: AppConfig = readConf
     if (prevLink && body.choice === "credit" && step.type === "saved") rzp!.markCredited(prevLink, shopKey(req), step.customer.id);
     if (prevLink && body.choice === "paid") void rzp!.cancel(prevLink);
     if (step.type !== "bill" || step.bill.pay_link_id) return;
+    // Razorpay can't make links right now (test-mode limit): say so, so nobody waits for an auto-check.
+    if (rzp!.limited) { Object.assign(step.bill, { auto_check: false }); return; }
     const { store } = provider.get(req);
     const shop = store.shop();
     const amountPaise = Math.round(step.bill.total * 100);
@@ -279,6 +282,7 @@ export function createApp(ledger: DB | CtxProvider, config: AppConfig = readConf
       if (step.draft.bill) step.draft.bill = bill;
     } catch (e) {
       console.warn(`[razorpay] link failed: ${(e as Error).message}`);
+      Object.assign(step.bill, { auto_check: false });
     }
   }
 
