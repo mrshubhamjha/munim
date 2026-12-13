@@ -138,7 +138,7 @@ type GeminiInteraction = {
  * The same khata reader on Google Gemini (GEMINI_API_KEY), via the Interactions
  * REST API with a JSON response schema. store: false, so Google keeps no copy of the page.
  */
-export function createGeminiPhotoReader(apiKey: string, model: string | string[], fetchImpl: typeof fetch = fetch): PhotoReader {
+export function createGeminiPhotoReader(apiKey: string, model: string | string[], fetchImpl: typeof fetch = fetch, perModelMs = 20_000, pauseMs = 2000): PhotoReader {
   const models = (Array.isArray(model) ? model : [model]).filter(Boolean);
   /** One model. Throws Busy if Google says it's overloaded / over its limit (then the next model is tried). */
   class Busy extends Error {}
@@ -158,10 +158,10 @@ export function createGeminiPhotoReader(apiKey: string, model: string | string[]
           ],
           response_format: { type: "text", mime_type: "application/json", schema: GEMINI_SCHEMA },
         }),
-        signal: AbortSignal.timeout(60_000),
+        signal: AbortSignal.timeout(perModelMs),
       });
     } catch {
-      throw new Busy("unreachable");
+      throw new Busy("too slow / unreachable");
     }
     if (res.status === 400 || res.status === 401 || res.status === 403) {
       const body = await res.text().catch(() => "");
@@ -185,15 +185,20 @@ export function createGeminiPhotoReader(apiKey: string, model: string | string[]
     return photoResult(parsed.data);
   };
   return async (imageBase64, mediaType) => {
-    // Best model first; if Google says it's busy, the next one reads the page.
-    for (const m of models) {
-      try {
-        const r = await readWith(m, imageBase64, mediaType);
-        if (m !== models[0]) console.log(`[photo] ${models[0]} busy, read with ${m}`);
-        return r;
-      } catch (e) {
-        if (!(e instanceof Busy)) throw e;
-        console.warn(`[photo] ${m} busy (${e.message}), trying the next model`);
+    // First model first; if Google says it's busy (or it hangs), the next one reads the page.
+    // All busy: one more round after a short pause.
+    for (let round = 0; round < 2; round++) {
+      if (round) await new Promise((r) => setTimeout(r, pauseMs));
+      for (const m of models) {
+        try {
+          const t0 = Date.now();
+          const r = await readWith(m, imageBase64, mediaType);
+          console.log(`[photo] read with ${m} in ${Date.now() - t0}ms${round ? " (second round)" : ""}`);
+          return r;
+        } catch (e) {
+          if (!(e instanceof Busy)) throw e;
+          console.warn(`[photo] ${m} busy (${e.message}), trying the next model`);
+        }
       }
     }
     throw new ImportError("Google ke photo model abhi busy hain. Ek minute baad dobara koshish karein.");

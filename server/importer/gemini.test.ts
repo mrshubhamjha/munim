@@ -38,7 +38,7 @@ describe("Gemini khata photo reader", () => {
   });
 
   it("explains a bad key, rate limits, blocked and unreadable answers", async () => {
-    const run = (status: number, body: unknown) => createGeminiPhotoReader("GK", "m", fakeFetch(status, body))("QUJD", "image/jpeg");
+    const run = (status: number, body: unknown) => createGeminiPhotoReader("GK", "m", fakeFetch(status, body), 1000, 1)("QUJD", "image/jpeg");
     await expect(run(400, { error: { message: "API key not valid. Please pass a valid API key.", status: "INVALID_ARGUMENT" } })).rejects.toThrow(/GEMINI_API_KEY galat/);
     await expect(run(403, { error: { status: "PERMISSION_DENIED" } })).rejects.toThrow(/GEMINI_API_KEY galat/);
     await expect(run(429, {})).rejects.toThrow(/busy hain.*dobara koshish/);
@@ -50,7 +50,7 @@ describe("Gemini khata photo reader", () => {
 
   it("network failure is a friendly error", async () => {
     const boom = (async () => { throw new Error("ECONNRESET"); }) as unknown as typeof fetch;
-    await expect(createGeminiPhotoReader("GK", "m", boom)("QUJD", "image/jpeg")).rejects.toThrow(/dobara koshish/i);
+    await expect(createGeminiPhotoReader("GK", "m", boom, 1000, 1)("QUJD", "image/jpeg")).rejects.toThrow(/dobara koshish/i);
   });
 
   it("a busy model (503) hands the page to the next model", async () => {
@@ -59,7 +59,7 @@ describe("Gemini khata photo reader", () => {
       const m = JSON.parse(String(init.body)).model; used.push(m);
       return m === "big" ? new Response('{"error":{"message":"high demand"}}', { status: 503 }) : new Response(JSON.stringify(ok(page)));
     }) as unknown as typeof fetch;
-    const r = await createGeminiPhotoReader("GK", ["big", "lite"], f)("QUJD", "image/jpeg");
+    const r = await createGeminiPhotoReader("GK", ["big", "lite"], f, 1000, 1)("QUJD", "image/jpeg");
     expect(used).toEqual(["big", "lite"]);
     expect(r.rows.length).toBeGreaterThan(0);
   });

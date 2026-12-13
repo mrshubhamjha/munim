@@ -39,9 +39,9 @@ if (pool) setInterval(() => pool.cleanup(), 3_600_000).unref();
 // Reading a photo of a handwritten khata needs a strong vision model: Gemini if its key is set, else Claude.
 const geminiKey = (process.env.GEMINI_API_KEY || "").trim();
 const visionModel = geminiKey
-  ? (process.env.GEMINI_VISION_MODEL || "gemini-3.5-flash").trim()
+  ? (process.env.GEMINI_VISION_MODEL || "gemini-3.5-flash-lite").trim()
   : (process.env.LLM_VISION_MODEL || "claude-opus-5-5").trim();
-const photoModels = [visionModel, ...(process.env.GEMINI_VISION_FALLBACK_MODELS ?? "gemini-3.6-flash,gemini-3.5-flash-lite,gemini-3.1-flash-lite").split(",").map((m) => m.trim()).filter((m) => m && m !== visionModel)];
+const photoModels = [visionModel, ...(process.env.GEMINI_VISION_FALLBACK_MODELS ?? "gemini-3.1-flash-lite,gemini-3.5-flash,gemini-3.6-flash").split(",").map((m) => m.trim()).filter((m) => m && m !== visionModel)];
 const photo = geminiKey ? createGeminiPhotoReader(geminiKey, photoModels)
   : config.llmKey ? createPhotoReader(config.llmKey, visionModel) : null;
 // Short /p/<code> pay links, shared by every visitor (the customer isn't the shop's visitor).
