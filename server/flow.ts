@@ -84,6 +84,17 @@ export interface CommandInput {
 }
 
 /** Optional LLM fallback: same intent schema, used only when rules are unsure. */
+/** Ask each AI in turn; the next one only if the one before gave no answer (error, limit, too slow). */
+export function chainParsers(parsers: LlmParse[]): LlmParse {
+  return async (text, customers) => {
+    for (const p of parsers) {
+      const r = await p(text, customers).catch(() => null);
+      if (r) return r;
+    }
+    return null;
+  };
+}
+
 export type LlmParse = (text: string, customers: Customer[]) => Promise<(Intent & { bill?: { items: BillItem[]; stated_total: number | null } | null; phone?: string | null }) | null>;
 
 const UNUSUAL_MAX = 10_000;
@@ -157,8 +168,16 @@ export class Flow {
         if (ai?.bill && ai.bill.items.length) {
           aiBill = ai.bill;
           parsed = { ...rules, customer_name: ai.customer_name ?? rules.customer_name };
+        } else if (ai && ai.intent === "correction" && rules.intent !== "correction" && (ai.customer_name || rules.customer_name) && rules.confidence >= 0.8) {
+          // "Ramesh ne 120 liya, nahi 130" is a new entry of 130, not a fix to an older one.
+          parsed = rules;
         } else if (ai && ai.intent !== "unknown" && ai.confidence >= 0.5) {
           parsed = { ...ai };
+          // Two amounts said ("Ramesh ne 120 liya aur Sunita ne 200 diye"): ask, never drop one silently.
+          if (rules.amount_alternatives.length > 1 && (ai.amount == null || rules.amount_alternatives.includes(ai.amount))) {
+            parsed.amount_alternatives = [...rules.amount_alternatives];
+            if (ai.amount == null) parsed.amount = rules.amount;
+          }
           // Two readings of the amount disagree: ask instead of guessing.
           if (ai.amount != null && rules.amount != null && Math.abs(ai.amount - rules.amount) > 0.001 && rules.intent === ai.intent && rules.confidence >= 0.8) {
             parsed.amount_alternatives = [ai.amount, rules.amount];

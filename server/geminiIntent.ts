@@ -13,7 +13,7 @@ import type { LlmParse } from "./flow";
 export const GEMINI_INTENT_URL = "https://generativelanguage.googleapis.com/v1beta/interactions";
 export const AI_INTENTS = [...INTENTS, "make_bill"] as const;
 
-const AiSchema = z.object({
+export const AiSchema = z.object({
   intent: z.enum(AI_INTENTS),
   customer_name: z.string().nullable(),
   amount: z.number().nullable(),
@@ -39,7 +39,7 @@ const SCHEMA = {
   required: ["intent", "customer_name", "amount", "note", "phone", "items", "stated_total", "confidence"],
 };
 
-const SYSTEM = `You understand one spoken sentence from an Indian kirana shopkeeper talking to their credit ledger app (khata).
+export const SYSTEM = `You understand one spoken sentence from an Indian kirana shopkeeper talking to their credit ledger app (khata).
 It can be in any Indian language or English, in any script, mixed freely (Hinglish, Marathi, Gujarati, Bengali, Tamil, Telugu, Kannada, Punjabi…), with filler words and odd word order.
 Choose one intent:
 - add_credit: a customer took goods or money on credit / udhaar (liya, le gaya, udhaar, khate mein likho, owes, ghetla, lidhu, nilo).
@@ -94,7 +94,11 @@ export function createGeminiIntentParser(apiKey: string, model: string | string[
       throw new Limited(Math.min(120, Math.max(5, Number.isFinite(secs) ? secs : 30)) * 1000);
     }
     if (res.status >= 500) throw new Error(`busy ${res.status}`);
-    if (!res.ok) return null;
+    if (!res.ok) {
+      // No credit / billing problem on this key: don't ask again for 10 minutes.
+      if (/payment_required|prepayment|billing/i.test(await res.text().catch(() => ""))) throw new Limited(600_000);
+      return null;
+    }
     const data = (await res.json().catch(() => null)) as Interaction | null;
     const out = (data?.steps ?? []).filter((s) => s.type === "model_output").flatMap((s) => s.content ?? []).map((c) => c.text ?? "").join("");
     let json: unknown;
@@ -140,7 +144,7 @@ export function createGeminiIntentParser(apiKey: string, model: string | string[
   };
 }
 
-function toIntent(a: z.infer<typeof AiSchema>): AiIntent {
+export function toIntent(a: z.infer<typeof AiSchema>): AiIntent {
   const bill = a.intent === "make_bill" && a.items.length
     ? { items: a.items.filter((i) => i.name && i.amount > 0).map((i) => ({ name: i.name, qty_text: i.qty_text, qty: null, unit: null, amount: Math.round(i.amount * 100) / 100 })), stated_total: a.stated_total }
     : null;

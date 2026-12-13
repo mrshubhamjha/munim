@@ -47,6 +47,17 @@ describe("AI first, rules as fallback", () => {
     expect(r.reply).toMatch(/210 ya 120|120 ya 210/);
   });
 
+  it("guards: two amounts make Munim ask; a named entry is never read as 'fix the last one'", async () => {
+    const twoAmounts = flowWith(async () => ({ ...base, intent: "record_payment", customer_name: "Sunita didi", amount: 200, confidence: 0.9 }));
+    const r1 = await say(twoAmounts, "Ramesh ne 120 liya aur Sunita ne 200 diye");
+    expect(r1.type).toBe("question");
+    expect(r1.reply).toMatch(/120 ya 200|200 ya 120/);
+    const fix = flowWith(async () => ({ ...base, intent: "correction", customer_name: "Ramesh", amount: 130, confidence: 0.9 }));
+    const r2 = await say(fix, "ramesh ne 120 udhaar liya, nahi 130");
+    expect(r2.type).toBe("saved");
+    expect(r2.reply).toMatch(/Ramesh ke 130 rupaye udhaar/);
+  });
+
   it("an AI-read bill becomes a bill with its items", async () => {
     const f = flowWith(async () => ({ ...base, intent: "unknown", customer_name: "Ramesh", amount: null, confidence: 0.9,
       bill: { items: [{ name: "Aloo", qty_text: "2 kg", qty: null, unit: null, amount: 80 }, { name: "Tamatar", qty_text: "1 kg", qty: null, unit: null, amount: 50 }], stated_total: null } }));
@@ -120,5 +131,46 @@ describe("Gemini intent parser", () => {
     expect(await mk(async () => new Response(JSON.stringify({ steps: [{ type: "model_output", content: [{ type: "text", text: "not json" }] }] })))("x", [])).toBeNull();
     const slow = mk((async (_u: string, init: RequestInit) => new Promise((_r, rej) => init.signal!.addEventListener("abort", () => rej(Object.assign(new Error("t"), { name: "TimeoutError" }))))) as never, 50);
     expect(await slow("x", [])).toBeNull();
+  });
+});
+
+describe("Sarvam reader and the AI chain", async () => {
+  const { createSarvamIntentParser } = await import("./sarvamIntent");
+  const { chainParsers } = await import("./flow");
+  const chat = (content: string) => new Response(JSON.stringify({ choices: [{ message: { content } }] }));
+
+  it("asks sarvam-105b without long thinking and reads its JSON (even with text around it)", async () => {
+    let body: { model: string; reasoning_effort: unknown; messages: { content: string }[] } | null = null;
+    const p = createSarvamIntentParser("SK", "sarvam-105b", { fetchImpl: (async (_u: string, init: RequestInit) => {
+      body = JSON.parse(String(init.body));
+      return chat('\n{"intent":"add_credit","customer_name":"Ramesh","amount":200,"confidence":0.9}');
+    }) as unknown as typeof fetch });
+    const r = await p("રમેશે 200 રૂપિયાનો સામાન લીધો", [{ name: "Ramesh", tag: null, aliases: [] } as never]);
+    expect(body!.model).toBe("sarvam-105b");
+    expect(body!.reasoning_effort).toBeNull();
+    expect(body!.messages[1].content).toContain("Ramesh");
+    expect(r).toMatchObject({ intent: "add_credit", customer_name: "Ramesh", amount: 200 });
+  });
+
+  it("gives null (→ next AI / rules) on errors or no JSON", async () => {
+    expect(await createSarvamIntentParser("SK", "m", { fetchImpl: (async () => new Response("{}", { status: 429 })) as unknown as typeof fetch })("x", [])).toBeNull();
+    expect(await createSarvamIntentParser("SK", "m", { fetchImpl: (async () => chat("sorry")) as unknown as typeof fetch })("x", [])).toBeNull();
+  });
+
+  it("the chain asks the next AI only when the one before gives nothing", async () => {
+    const calls: string[] = [];
+    const a = async () => { calls.push("a"); return null; };
+    const b = async () => { calls.push("b"); return { intent: "undo", customer_name: null, customer_tag: null, amount: null, amount_alternatives: [], note: null, confidence: 0.9 } as never; };
+    const c = async () => { calls.push("c"); return null; };
+    expect(await chainParsers([a, b, c])("x", [])).toMatchObject({ intent: "undo" });
+    expect(calls).toEqual(["a", "b"]);
+  });
+
+  it("a Gemini key without credit is skipped for a while instead of asked every time", async () => {
+    let n = 0;
+    const p = createGeminiIntentParser("GK", "m", { fetchImpl: (async () => { n++; return new Response('{"error":{"code":"payment_required","message":"Your prepayment credits are depleted."}}', { status: 402 }); }) as unknown as typeof fetch });
+    expect(await p("x", [])).toBeNull();
+    expect(await p("x", [])).toBeNull();
+    expect(n).toBe(1);
   });
 });
