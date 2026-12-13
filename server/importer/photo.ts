@@ -138,15 +138,18 @@ type GeminiInteraction = {
  * The same khata reader on Google Gemini (GEMINI_API_KEY), via the Interactions
  * REST API with a JSON response schema. store: false, so Google keeps no copy of the page.
  */
-export function createGeminiPhotoReader(apiKey: string, model: string, fetchImpl: typeof fetch = fetch): PhotoReader {
-  return async (imageBase64, mediaType) => {
+export function createGeminiPhotoReader(apiKey: string, model: string | string[], fetchImpl: typeof fetch = fetch): PhotoReader {
+  const models = (Array.isArray(model) ? model : [model]).filter(Boolean);
+  /** One model. Throws Busy if Google says it's overloaded / over its limit (then the next model is tried). */
+  class Busy extends Error {}
+  const readWith = async (m: string, imageBase64: string, mediaType: string) => {
     let res: Response;
     try {
       res = await fetchImpl(GEMINI_URL, {
         method: "POST",
         headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey, "Api-Revision": "2026-05-20" },
         body: JSON.stringify({
-          model,
+          model: m,
           store: false,
           input: [
             { type: "text", text: SYSTEM },
@@ -155,18 +158,22 @@ export function createGeminiPhotoReader(apiKey: string, model: string, fetchImpl
           ],
           response_format: { type: "text", mime_type: "application/json", schema: GEMINI_SCHEMA },
         }),
-        signal: AbortSignal.timeout(90_000),
+        signal: AbortSignal.timeout(60_000),
       });
     } catch {
-      throw new ImportError("Photo padhne mein dikkat. Dobara koshish karein.");
+      throw new Busy("unreachable");
     }
     if (res.status === 400 || res.status === 401 || res.status === 403) {
       const body = await res.text().catch(() => "");
       if (/API_KEY|api key|PERMISSION_DENIED/i.test(body) || res.status !== 400) throw new ImportError("GEMINI_API_KEY galat hai, photo nahi padh sakte.");
       throw new ImportError(`Photo padhne mein dikkat (${res.status}). Dobara koshish karein.`);
     }
-    if (res.status === 429) throw new ImportError("Abhi bahut requests hain, thodi der baad photo bhejein.");
-    if (!res.ok) throw new ImportError(`Photo padhne mein dikkat (${res.status}). Dobara koshish karein.`);
+    if (res.status === 429 || res.status >= 500) throw new Busy(String(res.status));
+    if (!res.ok) {
+      const body = await res.text().catch(() => "");
+      if (/payment_required|prepayment|billing/i.test(body)) throw new Busy("billing");
+      throw new ImportError(`Photo padhne mein dikkat (${res.status}). Dobara koshish karein.`);
+    }
     const data = await res.json().catch(() => null) as GeminiInteraction | null;
     if (!data || (data.status && data.status !== "completed")) throw new ImportError("Yeh photo padhi nahi ja sakti.");
     const text = (data.steps ?? []).filter((st) => st.type === "model_output")
@@ -176,5 +183,19 @@ export function createGeminiPhotoReader(apiKey: string, model: string, fetchImpl
     const parsed = KhataPageSchema.safeParse(json);
     if (!parsed.success) throw new ImportError("Photo se saaf list nahi bani. Seedhi aur roshni mein photo lein.");
     return photoResult(parsed.data);
+  };
+  return async (imageBase64, mediaType) => {
+    // Best model first; if Google says it's busy, the next one reads the page.
+    for (const m of models) {
+      try {
+        const r = await readWith(m, imageBase64, mediaType);
+        if (m !== models[0]) console.log(`[photo] ${models[0]} busy, read with ${m}`);
+        return r;
+      } catch (e) {
+        if (!(e instanceof Busy)) throw e;
+        console.warn(`[photo] ${m} busy (${e.message}), trying the next model`);
+      }
+    }
+    throw new ImportError("Google ke photo model abhi busy hain. Ek minute baad dobara koshish karein.");
   };
 }

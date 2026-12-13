@@ -41,8 +41,8 @@ describe("Gemini khata photo reader", () => {
     const run = (status: number, body: unknown) => createGeminiPhotoReader("GK", "m", fakeFetch(status, body))("QUJD", "image/jpeg");
     await expect(run(400, { error: { message: "API key not valid. Please pass a valid API key.", status: "INVALID_ARGUMENT" } })).rejects.toThrow(/GEMINI_API_KEY galat/);
     await expect(run(403, { error: { status: "PERMISSION_DENIED" } })).rejects.toThrow(/GEMINI_API_KEY galat/);
-    await expect(run(429, {})).rejects.toThrow(/bahut requests/);
-    await expect(run(500, {})).rejects.toThrow(/\(500\)/);
+    await expect(run(429, {})).rejects.toThrow(/busy hain.*dobara koshish/);
+    await expect(run(500, {})).rejects.toThrow(/busy hain/);
     await expect(run(200, { status: "failed", steps: [] })).rejects.toThrow(/padhi nahi ja sakti/);
     await expect(run(200, ok({ nope: 1 }))).rejects.toThrow(/saaf list nahi/);
     await expect(run(200, ok({ ...page, readable: false }))).rejects.toThrow(ImportError);
@@ -50,6 +50,17 @@ describe("Gemini khata photo reader", () => {
 
   it("network failure is a friendly error", async () => {
     const boom = (async () => { throw new Error("ECONNRESET"); }) as unknown as typeof fetch;
-    await expect(createGeminiPhotoReader("GK", "m", boom)("QUJD", "image/jpeg")).rejects.toThrow(/Dobara koshish/);
+    await expect(createGeminiPhotoReader("GK", "m", boom)("QUJD", "image/jpeg")).rejects.toThrow(/dobara koshish/i);
+  });
+
+  it("a busy model (503) hands the page to the next model", async () => {
+    const used: string[] = [];
+    const f = (async (_u: string, init: RequestInit) => {
+      const m = JSON.parse(String(init.body)).model; used.push(m);
+      return m === "big" ? new Response('{"error":{"message":"high demand"}}', { status: 503 }) : new Response(JSON.stringify(ok(page)));
+    }) as unknown as typeof fetch;
+    const r = await createGeminiPhotoReader("GK", ["big", "lite"], f)("QUJD", "image/jpeg");
+    expect(used).toEqual(["big", "lite"]);
+    expect(r.rows.length).toBeGreaterThan(0);
   });
 });
