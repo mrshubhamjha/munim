@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { clearCachedData } from "../offline";
+import { cleanMobile, showMobile, isMobile } from "../format";
 import { api } from "../api";
 import { go } from "../App";
 import { useAppearance } from "../appearance";
@@ -82,7 +83,7 @@ export function Login({ account, refresh, standalone = false }: { account: { pho
   const send = async () => {
     setBusy(true); setError(null);
     try {
-      const r = await api.post<OtpReply>("/api/auth/otp", { phone });
+      const r = await api.post<OtpReply>("/api/auth/otp", { phone: cleanMobile(phone) });
       setSent(r); setCode(""); setWait(30);
       setTimeout(() => codeRef.current?.focus(), 50);
     } catch (e) {
@@ -168,9 +169,10 @@ export function Login({ account, refresh, standalone = false }: { account: { pho
             <div className="lx-phone">
               <span className="lx-cc">+91</span>
               <input id="phone" type="tel" inputMode="numeric" autoComplete="tel-national" placeholder="98201 44321"
-                value={phone} onChange={(e) => setPhone(e.target.value)} autoFocus />
+                value={showMobile(phone)} onChange={(e) => setPhone(cleanMobile(e.target.value))} autoFocus />
             </div>
-            <button className="lx-btn" disabled={busy || digits.length < 10}><span>{busy ? "Bhej rahe hain…" : "OTP bhejein"}</span><span aria-hidden>→</span></button>
+            {digits.length === 10 && !isMobile(digits) && <p className="lx-phone-err" role="alert">Mobile number 6, 7, 8 ya 9 se shuru hota hai.</p>}
+            <button className="lx-btn" disabled={busy || !isMobile(digits)}><span>{busy ? "Bhej rahe hain…" : "OTP bhejein"}</span><span aria-hidden>→</span></button>
           </form>
         ) : (
           <form onSubmit={(e) => { e.preventDefault(); void verify(); }}>

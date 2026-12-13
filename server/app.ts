@@ -104,6 +104,12 @@ export function createApp(ledger: DB | CtxProvider, config: AppConfig = readConf
   // Razorpay signs the exact bytes it sends: keep the raw body for the webhook.
   app.use("/api/webhooks/razorpay", express.raw({ type: "*/*", limit: "1mb" }));
   app.use(express.json({ limit: "1mb" }));
+  // A broken or too-big request body is the sender's mistake: answer 400/413, not "server error".
+  app.use((err: { type?: string; status?: number }, _req: express.Request, res: express.Response, next: express.NextFunction) => {
+    if (err?.type === "entity.parse.failed") return res.status(400).json({ error: "Request theek nahi hai." });
+    if (err?.type === "entity.too.large") return res.status(413).json({ error: "Request bahut badi hai." });
+    next(err);
+  });
   // Per-visitor demos: give a new visitor their cookie on the first request (the page itself).
   app.use((req, res, next) => { provider.prepare(req, res); next(); });
   // Login required (no demo): every shop API needs a session. Login, health and the customer pay links stay open.
@@ -402,8 +408,17 @@ export function createApp(ledger: DB | CtxProvider, config: AppConfig = readConf
     const { store } = provider.get(req);
     const { name, upi_id, reply_language, stt_engine } = req.body ?? {};
     const patch: Record<string, unknown> = {};
-    if (typeof name === "string" && name.trim()) patch.name = name.trim();
-    if (typeof upi_id === "string") patch.upi_id = upi_id.trim();
+    if (typeof name === "string") {
+      const clean = name.replace(/[<>]/g, "").replace(/\s+/g, " ").trim().slice(0, 60);
+      if (!clean) return res.status(400).json({ error: "Dukaan ka naam khali nahi ho sakta." });
+      patch.name = clean;
+    }
+    if (typeof upi_id === "string") {
+      const u = upi_id.trim();
+      // Empty clears it; otherwise it must look like a real UPI ID, or every QR would break.
+      if (u && !/^[a-zA-Z0-9._-]{2,256}@[a-zA-Z][a-zA-Z0-9]{1,63}$/.test(u)) return res.status(400).json({ error: "UPI ID aisa dikhna chahiye: dukaan@okaxis" });
+      patch.upi_id = u || null;
+    }
     if (["hi", "mr", "en"].includes(reply_language)) patch.reply_language = reply_language;
     if (["wispr", "browser"].includes(stt_engine)) patch.stt_engine = stt_engine;
     res.json(store.updateShop(patch));

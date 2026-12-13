@@ -123,8 +123,15 @@ export function Settings({ state, refresh }: { state: AppState; refresh: () => P
   const [saved, setSaved] = useState(false);
   const timer = useRef(0);
 
+  const [saveError, setSaveError] = useState<string | null>(null);
   const save = async (patch: Record<string, unknown>) => {
-    await api.put("/api/shop", patch);
+    try {
+      await api.put("/api/shop", patch);
+      setSaveError(null);
+    } catch (e) {
+      setSaveError((e as Error).message);
+      return;
+    }
     await refresh();
     setSaved(true);
     window.clearTimeout(timer.current);
@@ -171,11 +178,12 @@ export function Settings({ state, refresh }: { state: AppState; refresh: () => P
           <div className="st-col">
             <Section title="Dukaan">
               <Row label="Dukaan ka naam" htmlFor="st-name" stack>
-                <input id="st-name" className="input" value={name} onChange={(e) => setName(e.target.value)} onBlur={() => name.trim() && name !== state.shop.name && save({ name })} />
+                <input id="st-name" className="input" maxLength={60} value={name} onChange={(e) => setName(e.target.value)} onBlur={() => name.trim() && name !== state.shop.name && save({ name })} />
               </Row>
               <Row label="UPI ID" htmlFor="st-upi" stack hint={upi && !upiOk ? "Aisa dikhna chahiye: dukaan@okaxis" : "Bill aur reminder ke QR mein yahi jaata hai"}>
-                <input id="st-upi" className="input" value={upi} placeholder="dukaan@okaxis" onChange={(e) => setUpi(e.target.value)} onBlur={() => upi !== (state.shop.upi_id ?? "") && save({ upi_id: upi })} />
+                <input id="st-upi" className="input" value={upi} placeholder="dukaan@okaxis" onChange={(e) => setUpi(e.target.value.replace(/\s/g, ""))} onBlur={() => upi !== (state.shop.upi_id ?? "") && (!upi || upiOk) && save({ upi_id: upi })} />
               </Row>
+              {saveError && <div className="imp-note warn" role="alert">{saveError}</div>}
             </Section>
 
             <Section title="Bhasha aur awaaz">

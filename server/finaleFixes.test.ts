@@ -56,3 +56,56 @@ describe("adding a new customer by voice", () => {
     expect((await f.handle({ text: "Ramesh ka number 9822110772 hai" } as never)).reply).toMatch(/number 98221 10772 save/);
   });
 });
+
+describe("settings and request input checks", async () => {
+  const http = await import("node:http");
+  const { createApp } = await import("./app");
+  const start = async () => {
+    const { app } = createApp(openDb(":memory:"), { wisprKey: "", llmKey: "", llmModel: "x" });
+    const srv = http.createServer(app);
+    await new Promise<void>((r) => srv.listen(0, r));
+    const base = `http://localhost:${(srv.address() as { port: number }).port}`;
+    const put = (b: unknown) => fetch(`${base}/api/shop`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(b) });
+    return { base, put, srv };
+  };
+
+  it("rejects a junk UPI ID and an empty name; trims a long name and strips tags", async () => {
+    const { put, srv } = await start();
+    try {
+      for (const bad of ["abc", "my shop@okaxis", "a@", "@okaxis"]) expect((await put({ upi_id: bad })).status).toBe(400);
+      expect((await put({ upi_id: "sharma.kirana@okaxis" })).status).toBe(200);
+      expect((await put({ name: "   " })).status).toBe(400);
+      const r = await (await put({ name: "<b>Gupta</b> " + "X".repeat(100) })).json();
+      expect(r.name.startsWith("bGupta/b")).toBe(true);
+      expect(r.name.length).toBeLessThanOrEqual(60);
+    } finally { srv.close(); }
+  });
+
+  it("broken JSON is a 400, not a server error", async () => {
+    const { base, srv } = await start();
+    try {
+      const r = await fetch(`${base}/api/command`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{not json" });
+      expect(r.status).toBe(400);
+    } finally { srv.close(); }
+  });
+});
+
+describe("a new shop without a UPI ID", () => {
+  it("reminders and bills have no broken pay link; '1 customer' reads right", async () => {
+    const store = new Store(openDb(":memory:", { seed: false }));
+    expect(store.shop().upi_id).toBeFalsy();
+    const f = new Flow(store);
+    await f.handle({ text: "Mohan naya customer hai 9876543210" } as never);
+    const saved = await f.handle({ text: "Mohan ne 120 ka saaman liya udhaar" } as never);
+    expect(saved.type).toBe("saved");
+    const mohan = store.customers().find((c) => c.name === "Mohan")!;
+    const r = f.buildReminder(mohan);
+    expect(r.upi_link).toBe("");
+    expect(r.message).not.toMatch(/upi:|pa=|http/);
+    expect(r.message).toMatch(/120/);
+    expect((await f.handle({ text: "sabka total batao" } as never)).reply).toMatch(/1 customer par/);
+    const bill = await f.handle({ text: "Mohan ko bill banao 2 kilo chawal 120" } as never);
+    expect(bill.type).toBe("bill");
+    expect(JSON.stringify(bill)).not.toMatch(/pa=&|upi:\/\/pay\?pa=&/);
+  });
+});

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import QRCode from "qrcode";
 import { api, type AppState, type Customer, type Entry } from "../api";
-import { rupees, ageLabel } from "../format";
+import { rupees, ageLabel, cleanMobile, showMobile, isMobile } from "../format";
 import { go } from "../App";
 import { speak } from "../voice";
 import { EntryCard } from "./EntryCard";
@@ -88,13 +88,16 @@ export function CustomerDetail({ id, state, refresh }: { id: number; state: AppS
           <form className="cd-phone" onSubmit={savePhone}>
             <label htmlFor="phone">{c.name} ka mobile number</label>
             <div className="row">
-              <input id="phone" className="input" inputMode="tel" placeholder="98765 43210" value={phone} onChange={(e) => setPhone(e.target.value)} />
-              <button className="st-btn primary" type="submit">Save</button>
+              <input id="phone" className="input" type="tel" inputMode="numeric" placeholder="98765 43210" value={showMobile(phone)} onChange={(e) => setPhone(cleanMobile(e.target.value))} />
+              <button className="st-btn primary" type="submit" disabled={!isMobile(phone)}>Save</button>
             </div>
           </form>
         )}
         {msg && <div className="imp-note ok" role="status">{msg}</div>}
 
+        {owes && !state.shop.upi_id && (
+          <div className="imp-note warn">QR aur pay link ke liye pehle <button type="button" className="lx-inline" onClick={() => go({ name: "settings" })}>Settings mein UPI ID daaliye</button>.</div>
+        )}
         {owes && qr && (
           <Section title="UPI QR">
             <div className="qr cd-qr">

@@ -38,8 +38,8 @@ export const R = {
         : { hi: `${name} ke ${inr(-balance)} rupaye advance hain.`, mr: `${name} yanche ${inr(-balance)} rupaye advance aahet.`, en: `${name} has ${inr(-balance)} rupees in advance.` }[l],
   total: (l: Lang, total: number, people: number) =>
     ({
-      hi: `Kul ${inr(total)} rupaye udhaar baaki hai, ${people} logon par.`,
-      mr: `Ekun ${inr(total)} rupaye udhaar baaki aahe, ${people} lokanvar.`,
+      hi: `Kul ${inr(total)} rupaye udhaar baaki hai, ${people === 1 ? "1 customer" : `${people} logon`} par.`,
+      mr: `Ekun ${inr(total)} rupaye udhaar baaki aahe, ${people === 1 ? "1 customer var" : `${people} lokanvar`}.`,
       en: `Total ${inr(total)} rupees due from ${people} ${people === 1 ? "person" : "people"}.`,
     })[l],
   reminder: (l: Lang, name: string) => ({ hi: `${name} ko reminder bhej rahe hain.`, mr: `${name} yanna reminder pathvat aahe.`, en: `Sending a reminder to ${name}.` })[l],
@@ -127,7 +127,7 @@ export const R = {
         : { hi: "wapas kuch nahi aaya.", mr: "parat kahi aale nahi.", en: "and nothing came back." }[l];
       parts.push(`${credit}, ${back}`);
     }
-    parts.push({ hi: `Kul ${inr(s.total)} baaki, ${s.people} logon par.`, mr: `Ekun ${inr(s.total)} baaki, ${s.people} lokanvar.`, en: `${inr(s.total)} due in all from ${s.people} ${s.people === 1 ? "person" : "people"}.` }[l]);
+    parts.push({ hi: `Kul ${inr(s.total)} baaki, ${s.people === 1 ? "1 customer" : `${s.people} logon`} par.`, mr: `Ekun ${inr(s.total)} baaki, ${s.people === 1 ? "1 customer var" : `${s.people} lokanvar`}.`, en: `${inr(s.total)} due in all from ${s.people} ${s.people === 1 ? "person" : "people"}.` }[l]);
     if (s.top) parts.push({ hi: `Sabse zyada ${s.top.name} ke ${inr(s.top.balance)}.`, mr: `Sarvat jasta ${s.top.name} yanche ${inr(s.top.balance)}.`, en: `Most due: ${s.top.name}, ${inr(s.top.balance)}.` }[l]);
     return parts.join(" ");
   },
@@ -141,6 +141,12 @@ export const R = {
 
 /** WhatsApp reminder text in the customer's language. */
 export function reminderMessage(lang: Lang, name: string, shop: string, amount: number, upi: string): string {
+  // No UPI ID set yet: a plain reminder, no broken pay link.
+  if (!upi) return {
+    hi: `Namaste ${name}, ${shop} mein aapka ₹${inr(amount)} udhaar baaki hai. Jab ho sake chuka dijiye. Dhanyavaad!`,
+    mr: `Namaskar ${name}, ${shop} madhye tumche ₹${inr(amount)} udhaar baaki aahe. Jamel tevha bharun dya. Dhanyavaad!`,
+    en: `Hello ${name}, ₹${inr(amount)} is due at ${shop}. Please pay when you can. Thank you!`,
+  }[lang];
   return {
     hi: `Namaste ${name}, ${shop} mein aapka ₹${inr(amount)} udhaar baaki hai. Is link par QR scan karein ya UPI app se pay karein: ${upi} Dhanyavaad!`,
     mr: `Namaskar ${name}, ${shop} madhye tumche ₹${inr(amount)} udhaar baaki aahe. Ya link var QR scan kara kiva UPI app ne pay kara: ${upi} Dhanyavaad!`,
@@ -172,7 +178,9 @@ export function payPagePath(upi: string): string {
 export function billMessage(lang: Lang, name: string | null, shop: string, items: { name: string; qty_text: string | null; amount: number }[], total: number, upi: string): string {
   const lines = items.map((i) => `• ${i.name}${i.qty_text ? ` (${i.qty_text})` : ""}: ₹${inr(i.amount)}`).join("\n");
   const head = { hi: `Namaste${name ? ` ${name}` : ""}, ${shop} ka bill:`, mr: `Namaskar${name ? ` ${name}` : ""}, ${shop} che bill:`, en: `Hello${name ? ` ${name}` : ""}, your bill from ${shop}:` }[lang];
-  const foot = { hi: `Kul: ₹${inr(total)}\nQR / UPI se pay karein: ${upi}`, mr: `Ekun: ₹${inr(total)}\nQR / UPI ne pay kara: ${upi}`, en: `Total: ₹${inr(total)}\nPay with the QR or UPI: ${upi}` }[lang];
+  const foot = upi
+    ? { hi: `Kul: ₹${inr(total)}\nQR / UPI se pay karein: ${upi}`, mr: `Ekun: ₹${inr(total)}\nQR / UPI ne pay kara: ${upi}`, en: `Total: ₹${inr(total)}\nPay with the QR or UPI: ${upi}` }[lang]
+    : { hi: `Kul: ₹${inr(total)}`, mr: `Ekun: ₹${inr(total)}`, en: `Total: ₹${inr(total)}` }[lang];
   return `${head}\n${lines}\n${foot}`;
 }
 

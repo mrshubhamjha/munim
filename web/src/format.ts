@@ -36,3 +36,21 @@ export function localMidnightIso(): string {
   d.setHours(0, 0, 0, 0);
   return d.toISOString();
 }
+
+/**
+ * What's typed or pasted into a mobile number box, cleaned: digits only, at most 10
+ * ("+91 98201-44321" → "9820144321"), shown as "98201 44321".
+ */
+export function cleanMobile(raw: string): string {
+  let d = raw.replace(/\D/g, "");
+  if (d.length > 10 && d.startsWith("91")) d = d.slice(2);
+  if (d.length > 10 && d.startsWith("0")) d = d.slice(1);
+  return d.slice(0, 10);
+}
+export function showMobile(digits: string): string {
+  return digits.length > 5 ? `${digits.slice(0, 5)} ${digits.slice(5)}` : digits;
+}
+/** A complete Indian mobile number: 10 digits starting 6–9. */
+export function isMobile(digits: string): boolean {
+  return /^[6-9]\d{9}$/.test(digits);
+}
