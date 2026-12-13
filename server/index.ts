@@ -23,7 +23,12 @@ const sarvamAiKey = (config.sarvamKey || "").trim();
 const aiModel = (process.env.GEMINI_INTENT_MODEL || "gemini-3.5-flash-lite").trim();
 const engines: { name: string; parse: LlmParse }[] = [];
 for (const e of (process.env.AI_ENGINES || "sarvam,gemini").split(",").map((x) => x.trim().toLowerCase())) {
-  if (e === "sarvam" && sarvamAiKey) engines.push({ name: "Sarvam", parse: createSarvamIntentParser(sarvamAiKey, (process.env.SARVAM_INTENT_MODEL || "sarvam-105b").trim()) });
+  if (e === "sarvam" && sarvamAiKey) {
+    const m = (process.env.SARVAM_INTENT_MODEL || "sarvam-105b").trim();
+    // A backup key (SARVAM_API_KEY_BACKUP) is asked only when the main one gives no answer.
+    const backup = (config.sarvamBackupKey || "").trim();
+    engines.push({ name: "Sarvam", parse: backup ? chainParsers([createSarvamIntentParser(sarvamAiKey, m), createSarvamIntentParser(backup, m)]) : createSarvamIntentParser(sarvamAiKey, m) });
+  }
   if (e === "gemini" && geminiAiKey) engines.push({ name: "Gemini", parse: createGeminiIntentParser(geminiAiKey, [aiModel, ...(process.env.GEMINI_INTENT_FALLBACK_MODELS ?? "gemini-3.1-flash-lite").split(",").map((m) => m.trim()).filter((m) => m && m !== aiModel)]) });
 }
 const aiFirstOn = engines.length > 0 && (process.env.AI_FIRST || "").trim().toLowerCase() !== "off";
@@ -65,7 +70,7 @@ app.listen(port, () => {
   console.log(`Munim listening on http://localhost:${port}`);
   console.log(`  database: ${pool ? `one per visitor in ${demoDir} (${pool.count()} now)` : DB_PATH}`);
   console.log(`  speech:   ${config.wisprKey ? "Wispr Flow" : "Browser (Wispr key not set)"}`);
-  console.log(`  voice:    ${config.sarvamKey ? `Sarvam ${config.sarvamModel}` : "Browser voice (Sarvam key not set)"}`);
+  console.log(`  voice:    ${config.sarvamKey ? `Sarvam ${config.sarvamModel}${config.sarvamBackupKey ? " (+ backup key)" : ""}` : "Browser voice (Sarvam key not set)"}`);
   console.log(`  parser:   ${aiFirstOn ? `AI first (${aiLabel}), rules as fallback` : `rules${config.llmKey ? ` + LLM (${config.llmModel})` : " only (no AI key)"}`}`);
   console.log(`  login:    ${allowDemo ? "optional (demo without login)" : "required"}, mobile + OTP (${otpSender.mode === "sms" ? "SMS via MSG91" : "TEST MODE: code shown on screen, set OTP_PROVIDER=msg91 for real SMS"})`);
   console.log(`  wispr:    ${bridgeAvailable() ? 'Wispr Flow app found: hands-free "Wispr … done" starts/stops it (this Mac only)' : "Wispr Flow app via the text box"}`);

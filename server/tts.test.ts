@@ -81,4 +81,26 @@ describe("/api/tts", () => {
       delete process.env.SARVAM_API_URL;
     }
   });
+
+  it("uses the backup Sarvam key when the main one is out of credit", async () => {
+    const keys: string[] = [];
+    const mock = http.createServer((req, res) => {
+      const k = String(req.headers["api-subscription-key"]); keys.push(k);
+      let b = ""; req.on("data", (c) => (b += c)); req.on("end", () => {
+        if (k === "main") { res.statusCode = 402; return res.end(JSON.stringify({ error: { code: "insufficient_credits" } })); }
+        res.end(JSON.stringify({ audios: [Buffer.from(`mp3:${JSON.parse(b).text}`).toString("base64")] }));
+      });
+    });
+    process.env.SARVAM_API_URL = `${await listen(mock)}/tts`;
+    try {
+      const { app } = createApp(openDb(":memory:"), { wisprKey: "", llmKey: "", llmModel: "x", sarvamKey: "main", sarvamBackupKey: "backup", sarvamModel: "bulbul:v3" });
+      const base = await listen(http.createServer(app));
+      const r = await fetch(`${base}/api/tts`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: "Ramesh", lang: "en" }) });
+      expect(r.status).toBe(200);
+      expect(Buffer.from(await r.arrayBuffer()).toString()).toBe("mp3:Ramesh");
+      expect(keys).toEqual(["main", "backup"]);
+    } finally {
+      delete process.env.SARVAM_API_URL;
+    }
+  });
 });

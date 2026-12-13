@@ -25,6 +25,8 @@ export interface AppConfig {
   llmKey: string;
   llmModel: string;
   sarvamKey?: string;
+  /** Backup Sarvam key: used when the main one fails (credit finished, limit, bad key). */
+  sarvamBackupKey?: string;
   sarvamModel?: string;
   sarvamSpeaker?: string;
   /** Requests per minute per IP for paid APIs (Wispr, LLM). */
@@ -39,6 +41,7 @@ export function readConfig(env = process.env): AppConfig {
     llmKey: (env.LLM_API_KEY || "").trim(),
     llmModel: (env.LLM_MODEL || "claude-haiku-5-5").trim(),
     sarvamKey: (env.SARVAM_API_KEY || "").trim(),
+    sarvamBackupKey: (env.SARVAM_API_KEY_BACKUP || "").trim(),
     sarvamModel: (env.SARVAM_MODEL || "bulbul:v3").trim(),
     sarvamSpeaker: (env.SARVAM_SPEAKER || "").trim(),
     perMinute: Number(env.RATE_LIMIT_PER_MINUTE) || 20,
@@ -508,7 +511,16 @@ export function createApp(ledger: DB | CtxProvider, config: AppConfig = readConf
       if (!ttsLimit.allow(who(req))) return res.status(429).json({ error: "rate limited" });
       try {
         const t0 = Date.now();
-        audio = await synthesizeSarvam({ apiKey: config.sarvamKey, model: config.sarvamModel || "bulbul:v3", speaker: config.sarvamSpeaker || undefined }, text, lang, pace);
+        const voice = (apiKey: string) => synthesizeSarvam({ apiKey, model: config.sarvamModel || "bulbul:v3", speaker: config.sarvamSpeaker || undefined }, text, lang, pace);
+        try {
+          audio = await voice(config.sarvamKey);
+        } catch (e) {
+          // Main key out of credit / over its limit / rejected: the backup key speaks instead.
+          const st = e instanceof TtsError ? e.status : 0;
+          if (!config.sarvamBackupKey || ![401, 402, 403, 429].includes(st)) throw e;
+          console.warn(`[tts] main Sarvam key failed (${st}), using the backup key`);
+          audio = await voice(config.sarvamBackupKey);
+        }
         console.log(`[tts] sarvam ${Date.now() - t0}ms "${text.slice(0, 80)}"`);
         ttsCache.set(cacheKey, audio);
       } catch (e) {
