@@ -98,6 +98,16 @@ export const R = {
     min
       ? { hi: `${inr(min)} se zyada kisi ka udhaar baaki nahi.`, mr: `${inr(min)} peksha jasta konachi baaki nahi.`, en: `Nobody owes more than ${inr(min)}.` }[l]
       : { hi: "Kisi ka udhaar baaki nahi, reminder ki zaroorat nahi.", mr: "Konachi baaki nahi, reminder nako.", en: "Nobody owes anything, no reminders needed." }[l],
+  customerAdded: (l: Lang, name: string, phone: string | null) => {
+    const num = phone ? spacedPhone(phone) : null;
+    return ({
+      hi: `${name} naya customer jod diya${num ? `, number ${num}` : ""}.`,
+      mr: `${name} navin customer jodla${num ? `, number ${num}` : ""}.`,
+      en: `Added ${name} as a new customer${num ? `, number ${num}` : ""}.`,
+    })[l];
+  },
+  customerExists: (l: Lang, name: string) => ({ hi: `${name} pehle se khate mein hai.`, mr: `${name} aadhich khatyat aahe.`, en: `${name} is already in the khata.` })[l],
+  askNewName: (l: Lang) => ({ hi: "Naye customer ka naam boliye. Jaise: Mohan naya customer, 98765 43210.", mr: "Navin customer che naav sanga. Jase: Mohan navin customer, 98765 43210.", en: "Say the new customer's name. Like: new customer Mohan, 98765 43210." })[l],
   whoOwes: (l: Lang, people: { name: string; balance: number }[]) => {
     const list = people.map((p) => `${p.name} ${inr(p.balance)}`).join(", ");
     return ({ hi: `Sabse zyada: ${list}.`, mr: `Sarvat jast: ${list}.`, en: `Most: ${list}.` })[l];

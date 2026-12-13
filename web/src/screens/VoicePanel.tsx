@@ -118,7 +118,7 @@ export function VoicePanel({ lang, engine, onChanged, wisprBridge = false, shopK
       draft.current = s.type === "question" || s.type === "bill" ? s.draft : null;
       if (s.type === "saved") setUndoLeft(UNDO_MS);
       else setUndoLeft(0);
-      if (s.type === "saved" || s.type === "undone" || s.type === "corrected" || s.type === "reminder") onChanged();
+      if (s.type === "saved" || s.type === "undone" || s.type === "corrected" || s.type === "reminder" || (s.type === "answer" && "customer" in s && !!s.customer)) onChanged();
       if (s.type === "reminder" && s.wa_link) {
         // Best effort: may be blocked as a popup; the card also shows a button.
         window.open(s.wa_link, "_blank", "noopener");

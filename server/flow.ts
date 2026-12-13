@@ -182,7 +182,8 @@ export class Flow {
           if (ai.amount != null && rules.amount != null && Math.abs(ai.amount - rules.amount) > 0.001 && rules.intent === ai.intent && rules.confidence >= 0.8) {
             parsed.amount_alternatives = [ai.amount, rules.amount];
           }
-          if (ai.intent === "set_phone" && ai.phone && !parsed.note) parsed.note = ai.phone.replace(/\D/g, "").slice(-10);
+          if ((ai.intent === "set_phone" || ai.intent === "add_customer") && ai.phone) parsed.note = ai.phone.replace(/\D/g, "").slice(-10);
+          else if (ai.intent === "add_customer") parsed.note = rules.intent === "add_customer" ? rules.note : null;
         }
       } catch (e) {
         console.warn("AI parse failed, using rules:", (e as Error).message);
@@ -232,6 +233,8 @@ export class Flow {
       }
       case "remind_all":
         return this.remindAll(parsed.amount);
+      case "add_customer":
+        return this.addNewCustomer(parsed.customer_name, parsed.note);
       case "ask_summary":
         return this.summary(input.day_start ?? null, parsed.note === "yesterday" || /\b(kal|kaal|yesterday)\b/i.test(text));
       case "undo":
@@ -513,6 +516,23 @@ export class Flow {
       top: top ? { name: top.name, balance: top.balance_paise / 100 } : null,
     }, yesterday);
     return { type: "summary", reply, summary: s };
+  }
+
+  /** "Mohan naya customer hai 98…": add Mohan (with the number, if said). */
+  private addNewCustomer(name: string | null, phoneSaid: string | null): Step {
+    const l = this.lang();
+    if (!name) return { type: "info", reply: R.askNewName(l) };
+    const phone = phoneSaid ? phoneSaid.replace(/\D/g, "").slice(-10) : null;
+    const same = this.store.customers().find((c) => key(c.name) === key(name));
+    if (same) {
+      if (phone && !same.phone) {
+        this.store.setPhone(same.id, phone);
+        return { type: "answer", reply: R.phoneSetTo(l, same.name, phone), customer: this.store.customer(same.id)! };
+      }
+      return { type: "answer", reply: R.customerExists(l, same.name), customer: same };
+    }
+    const c = this.store.addCustomer({ name, tag: null, phone });
+    return { type: "answer", reply: R.customerAdded(l, c.name, phone), customer: c };
   }
 
   sendReminder(customerId: number): Step {

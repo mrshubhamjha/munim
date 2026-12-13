@@ -49,7 +49,8 @@ Choose one intent:
 - send_reminder: remind one customer to pay. remind_all: remind everyone who owes.
 - ask_summary: today's hisaab / summary (put "yesterday" in note for yesterday's: "kal ka hisaab").
 - ask_total with note "list": who owes / "kis kis ka baaki hai".
-- set_phone: save or ask a customer's phone number (put the 10-digit number in phone if said).
+- set_phone: save or ask an existing customer's phone number (put the 10-digit number in phone if said).
+- add_customer: add a NEW customer ("Mohan naya customer hai 98…", "naya khata kholo Mohan ka"); name in customer_name, number in phone.
 - correction: fix the amount of the last entry ("nahi, 120 nahi 210"), no customer named.
 - undo: remove the last entry. confirm_yes / confirm_no: a bare yes / no.
 - unknown: not about the shop's ledger (chatter, questions to someone else).

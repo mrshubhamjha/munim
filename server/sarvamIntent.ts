@@ -10,7 +10,7 @@ import type { LlmParse } from "./flow";
 export const SARVAM_CHAT_URL = "https://api.sarvam.ai/v1/chat/completions";
 
 const FORMAT = `Reply with ONLY one JSON object, no other text:
-{"intent": one of add_credit|record_payment|make_bill|ask_balance|ask_total|send_reminder|remind_all|ask_summary|set_phone|correction|undo|confirm_yes|confirm_no|unknown,
+{"intent": one of add_credit|record_payment|make_bill|ask_balance|ask_total|send_reminder|remind_all|ask_summary|set_phone|add_customer|correction|undo|confirm_yes|confirm_no|unknown,
  "customer_name": string or null, "amount": number or null, "note": string or null, "phone": string or null,
  "items": [{"name": string, "qty_text": string or null, "amount": number}], "stated_total": number or null, "confidence": number 0-1}
 Remember: took / liya / le gaya / લીધો / নিল / வாங்கினார் / ghetla = add_credit (goods on credit). Gave back / diye / jama / paid = record_payment.`;

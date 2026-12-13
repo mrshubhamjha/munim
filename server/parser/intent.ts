@@ -4,7 +4,7 @@ import { TITLES, nameScore } from "./names";
 
 export const INTENTS = [
   "add_credit", "record_payment", "ask_balance", "ask_total", "send_reminder",
-  "remind_all", "ask_summary", "set_phone", "correction", "undo", "confirm_yes", "confirm_no", "unknown",
+  "remind_all", "ask_summary", "set_phone", "add_customer", "correction", "undo", "confirm_yes", "confirm_no", "unknown",
 ] as const;
 export type IntentName = (typeof INTENTS)[number];
 
@@ -208,6 +208,15 @@ export function parseCommand(text: string, knownNames: string[] = []): Intent {
     note,
   };
 
+  // --- new customer: "Mohan naya customer hai 98…", "naya customer Mohan", "Mohan ko add karo", "Mohan naam se naya khata kholo"
+  const newWord = has(keys, ["naya", "nayi", "naye", "new", "navin", "nava"]).length > 0;
+  const custWord = has(keys, ["customer", "grahak", "khata", "account", "giraak", "graahak"]).length > 0;
+  const addVerb = has(keys, ["add", "jodo", "jod", "joddo", "jodiye", "banao", "kholo", "khol", "open", "create"]).length > 0;
+  if ((newWord && custWord) || (addVerb && (custWord || nm.name) && amt.amount === null && payment === 0)) {
+    const name = newCustomerName(tokens, keys);
+    if (name || newWord) return { ...empty, intent: "add_customer", customer_name: name, note: saidPhoneOf(text), confidence: name ? 0.92 : 0.7 };
+  }
+
   // --- phone number: change, add or ask. The number (if said) is read again by the flow.
   // "WhatsApp number" talk with a send verb stays a reminder ("Ramesh ko WhatsApp par message bhejo").
   const phoneWord = has(keys, KW.phoneWords).length > 0;
@@ -311,4 +320,21 @@ function extractNote(tokens: string[], keys: string[], used: Set<number>, phrase
 /** "owes", "dena", "dene" also ask who owes money. */
 function owesWord(keys: string[]): boolean {
   return keys.some((k) => ["owe", "owes", "dena", "dene", "deni", "udhaar", "udhar", "baaki", "baki"].map((w) => key(w)).includes(k));
+}
+
+const NOT_A_NAME = new Set([
+  "naya", "nayi", "naye", "new", "navin", "nava", "customer", "grahak", "giraak", "graahak", "khata", "account", "add", "jodo", "jod", "joddo", "jodiye",
+  "banao", "bana", "kholo", "khol", "open", "create", "karo", "kar", "kariye", "kijiye", "do", "dijiye", "hai", "he", "ka", "ki", "ke", "ko", "ne", "se",
+  "naam", "name", "number", "phone", "mobile", "nambar", "ek", "a", "an", "the", "is", "please", "plz", "bhai", "aur", "and", "with", "wala", "wali", "mera", "uska",
+].map((w) => key(w)));
+
+/** The name in "Mohan naya customer hai 98…": what's left after the command words and the number. */
+function newCustomerName(tokens: string[], keys: string[]): string | null {
+  const words = tokens.filter((t, i) => !/\d/.test(t) && !NOT_A_NAME.has(keys[i]));
+  if (!words.length) return null;
+  return words.slice(0, 3).map((w) => w[0].toUpperCase() + w.slice(1)).join(" ");
+}
+
+function saidPhoneOf(text: string): string | null {
+  return parsePhone(text);
 }
